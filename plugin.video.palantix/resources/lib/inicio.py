@@ -734,11 +734,13 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
                     xbmc.executebuiltin("ActivateWindow(Videos,%s,return)" % destino)
 
         def reproducir(self, destino):
-            if elegir_seguimiento and menu_visual.parametros(destino).get("desde_seguimiento") == "1":
+            datos = menu_visual.parametros(destino)
+            if elegir_seguimiento and datos.get("desde_seguimiento") == "1":
                 destino, reproducir = elegir_seguimiento(destino)
                 if not reproducir:
                     return self.abrir_directorio(destino, "Capítulos")
-            xbmc.executebuiltin("PlayMedia(%s)" % destino)
+            comando = progreso.comando_reproducir(destino) if datos.get("accion") == "reproducir" else "PlayMedia(%s)" % destino
+            xbmc.executebuiltin(comando)
 
     ventana = Inicio("palantix-inicio.xml", addon.getAddonInfo("path"), "default", "1080i")
     ventana.doModal()

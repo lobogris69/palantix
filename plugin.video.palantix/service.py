@@ -140,7 +140,8 @@ class Reproductor(xbmc.Player):
             destino = self.reintento
             self.reintento = ""
             if xbmcgui.Dialog().yesno("Palantix", "Kodi no pudo iniciar el vídeo. ¿Quieres elegir otra fuente?"):
-                xbmc.executebuiltin("PlayMedia(%s)" % destino)
+                from resources.lib.progreso import comando_reproducir
+                xbmc.executebuiltin(comando_reproducir(destino))
         if not self.meta or not self.isPlayingVideo():
             return
         try:
@@ -158,6 +159,8 @@ class Reproductor(xbmc.Player):
             self.ofrecer_siguiente(quedan)
 
     def ofrecer_siguiente(self, quedan):
+        from resources.lib.progreso import comando_reproducir
+
         sig = self.siguiente
         espera = max(3, min(10, int(quedan) - 2))
         dlg = xbmcgui.DialogProgress()
@@ -171,7 +174,7 @@ class Reproductor(xbmc.Player):
             xbmc.sleep(100)
         dlg.close()
         log("Siguiente capítulo: %s" % sig["etiqueta"])
-        xbmc.executebuiltin("PlayMedia(%s)" % sig["url"])
+        xbmc.executebuiltin(comando_reproducir(sig["url"]))
 
 
 def avisar_caducidad():

@@ -146,6 +146,17 @@ def mi_progreso():
     return _CACHE["progreso"]
 
 
+def preparar_marcador_listado(tag, guardado=None):
+    # Kodi pregunta al abrir un elemento nativo con marcador. Un marcador a cero
+    # evita esa pregunta y también que recupere otro punto de su base de vídeos.
+    # La vista propia usa la posición guardada para pintar la barra.
+    if isinstance(xbmcplugin, menu_visual.Directorio):
+        if guardado:
+            tag.setResumePoint(float(guardado["pos"]), float(guardado["total"]))
+    else:
+        tag.setResumePoint(0.0, float(guardado["total"]) if guardado else 1.0)
+
+
 def mis_novedades():
     if "novedades" not in _CACHE:
         _CACHE["novedades"] = novedades.leer(PERFIL)
@@ -376,6 +387,7 @@ def lista_avisos_fuentes():
     for ficha, disponible in items:
         li = xbmcgui.ListItem("%s · %s" % (ficha["title"], "Fuente confirmada" if disponible else "Por comprobar"))
         li.setProperty("IsPlayable", "true")
+        preparar_marcador_listado(li.getVideoInfoTag())
         li.addContextMenuItems([("Quitar aviso", "RunPlugin(%s)" % url(accion="quitar_aviso_fuente", id=ficha["id"]))])
         extra = {"tipo": "episodio", "s": ficha["temporada"], "e": ficha["episodio"]} if "episodio" in ficha else {}
         xbmcplugin.addDirectoryItem(HANDLE, url(accion="reproducir", id=ficha["tmdb_id"], titulo=ficha["title"],
@@ -433,6 +445,7 @@ def donde_ver(t):
         titulo = ficha.get("title") or ""
         li = xbmcgui.ListItem("Buscar fuentes configuradas en Kodi")
         li.setProperty("IsPlayable", "true")
+        preparar_marcador_listado(li.getVideoInfoTag())
         xbmcplugin.addDirectoryItem(HANDLE, url(accion="reproducir", id=tid, titulo=titulo,
                                                 original=ficha.get("original_title", ""), elegir=1), li, False)
     else:
@@ -484,17 +497,16 @@ def ficha_pelicula(m):
         tag.setYear(int(anio))
     li.setProperty("IsPlayable", "true")
     prog = mi_progreso().get("p:%s" % m["id"])
-    if prog:  # barra de progreso sobre la carátula
-        tag.setResumePoint(float(prog["pos"]), float(prog["total"]))
+    preparar_marcador_listado(tag, prog)
 
     guardable = {k: m.get(k) for k in ("id", "title", "original_title", "release_date", "overview",
                                        "poster_path", "backdrop_path", "vote_average", "vote_count")}
     es_fav = any(f.get("id") == m["id"] for f in leer_favoritas())
     li.addContextMenuItems([
         ("Ver tráiler", "RunPlugin(%s)" % url(accion="trailer", id=m["id"])),
-        ("Elegir fuente", "PlayMedia(%s)" % url(accion="reproducir", id=m["id"], titulo=titulo,
+        ("Elegir fuente", progreso.comando_reproducir(url(accion="reproducir", id=m["id"], titulo=titulo,
                                                 original=m.get("original_title", ""), anio=anio, elegir=1,
-                                                poster=m.get("poster_path") or "", fondo=m.get("backdrop_path") or "")),
+                                                poster=m.get("poster_path") or "", fondo=m.get("backdrop_path") or ""))),
         ("Quitar de Favoritas" if es_fav else "Añadir a Favoritas",
          "RunPlugin(%s)" % url(accion="fav_quitar" if es_fav else "fav_poner",
                                id=m["id"], datos=json.dumps(guardable))),
@@ -1068,6 +1080,8 @@ def seguir_viendo(t):
             tag.setSeason(int(sig["s"]))
             tag.setEpisode(int(sig["e"]))
             tag.setFirstAired(sig.get("emitido") or "")
+            prog = mi_progreso().get("e:%s:%s:%s" % (sid, sig["s"], sig["e"]))
+            preparar_marcador_listado(tag, prog)
         li.setProperty("UnWatchedEpisodes", str(n.get("pendientes", 0)))
         li.setArt({"poster": tmdb_mod.TMDB.imagen(d.get("poster")),
                    "thumb": tmdb_mod.TMDB.imagen((sig or {}).get("still"), "w500") or tmdb_mod.TMDB.imagen(d.get("fanart"), "w780"),
@@ -1082,7 +1096,7 @@ def seguir_viendo(t):
             s_disp, e_disp = min(confirmados, key=lambda cap: (cap < actual, cap))
             reproducible = url(accion="reproducir", tipo="episodio", s=s_disp, e=e_disp,
                               poster=d.get("poster", ""), fondo=d.get("fanart", ""), **comun)
-            acciones.insert(0, ("Ver %dx%02d con fuente" % (s_disp, e_disp), "PlayMedia(%s)" % reproducible))
+            acciones.insert(0, ("Ver %dx%02d con fuente" % (s_disp, e_disp), progreso.comando_reproducir(reproducible)))
         li.addContextMenuItems(acciones)
         xbmcplugin.addDirectoryItem(HANDLE, destino, li, es_carpeta)
         hay = True
@@ -1107,7 +1121,7 @@ def a_medias():
         tag = li.getVideoInfoTag()
         tag.setMediaType("movie")
         tag.setTitle(d["titulo"])
-        tag.setResumePoint(float(d["pos"]), float(d["total"]))
+        preparar_marcador_listado(tag, d)
         tag.setPlot("Te quedaste en el %s (%d %%). Te quedan %s." % (
             progreso.hhmmss(d["pos"]), 100 * d["pos"] // max(1, d["total"]), progreso.hhmmss(d["total"] - d["pos"])))
         li.setProperty("IsPlayable", "true")
@@ -1229,6 +1243,7 @@ def trakt_progreso_series():
             destino = url(accion="reproducir", tipo="episodio", s=temporada, e=capitulo,
                           capitulo=prox.get("title") or "", elegir=1, **comun)
             li.setProperty("IsPlayable", "true")
+            preparar_marcador_listado(li.getVideoInfoTag())
             li.addContextMenuItems([("Ver temporadas", "Container.Update(%s)" % url(accion="temporadas", **comun))])
             xbmcplugin.addDirectoryItem(HANDLE, destino, li, False)
         elif tmdb:
@@ -1336,14 +1351,14 @@ def capitulos(t):
         if visto:
             tag.setPlaycount(1)  # marca de visto
         prog = mi_progreso().get("e:%s:%s:%s" % (PARAMS["id"], n_s, n_e))
+        preparar_marcador_listado(tag, prog if not visto else None)
         if prog and not visto:
-            tag.setResumePoint(float(prog["pos"]), float(prog["total"]))
             li.setLabel(li.getLabel() + " · A medias")
         li.setProperty("IsPlayable", "true")
         destino = url(accion="reproducir", tipo="episodio", id=PARAMS["id"], titulo=serie,
                       original=PARAMS.get("original", ""), anio=PARAMS.get("anio", ""), s=n_s, e=n_e,
                       capitulo=ep.get("name") or "", poster=PARAMS.get("poster", ""), fondo=PARAMS.get("fondo", ""))
-        acciones = [("Elegir fuente", "PlayMedia(%s&elegir=1)" % destino)]
+        acciones = [("Elegir fuente", progreso.comando_reproducir(destino + "&elegir=1"))]
         if emitido and emitido <= hoy:
             cambio = "Marcar como no visto" if visto else "Marcar como visto"
             accion = url(accion="marcar_capitulo", id=PARAMS["id"], s=n_s, e=n_e, visto=int(not visto),
@@ -1417,6 +1432,7 @@ def historial_vistos():
                          ficha["poster"], ficha["fanart"])
         if not serie:
             li.setProperty("IsPlayable", "true")
+            preparar_marcador_listado(tag)
         destino = url(accion="temporadas" if serie else "reproducir", id=ficha["tmdb"], titulo=titulo,
                       original=ficha["original"], anio=anio, poster=ficha["poster"], fondo=ficha["fanart"])
         xbmcplugin.addDirectoryItem(HANDLE, destino, li, isFolder=serie)
