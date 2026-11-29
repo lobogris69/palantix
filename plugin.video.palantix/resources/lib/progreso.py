@@ -101,6 +101,11 @@ def hhmmss(seg):
     return "%d:%02d:%02d" % (h, m, s) if h else "%d:%02d" % (m, s)
 
 
+def comando_reproducir(destino):
+    """Palantix elige el punto de inicio al resolver el vídeo."""
+    return "PlayMedia(%s,noresume)" % destino
+
+
 @ganchos.registrar
 class Progreso:
     """Gancho del servicio: guarda por dónde vas al parar."""

@@ -621,6 +621,18 @@ with patch.dict(REGISTRO, {"confirmar_capitulo": 1, "select": 1}):
     r = abrir(EP)
     comprobar("capítulo: empezar desde cero sustituye el marcador anterior",
               r["resuelto"][0] and r["li"].tag.datos.get("setResumePoint") == (0.0, 2700.0))
+    r = abrir(EP + "&desde_cero=1")
+    comprobar("capítulo: la elección del menú se aplica sin volver a preguntar",
+              r["resuelto"][0] and r["confirmacion_capitulo"] is None
+              and r["li"].tag.datos.get("setResumePoint") == (0.0, 2700.0))
+    r = abrir(EP + "&continuar=1")
+    comprobar("capítulo: reanudar desde el menú conserva el minuto sin volver a preguntar",
+              r["resuelto"][0] and r["confirmacion_capitulo"] is None
+              and r["li"].tag.datos.get("setResumePoint") == (170.0, 2700.0))
+r = abrir("?accion=capitulos&id=100&s=1&titulo=Ficción")
+comprobar("capítulo: el listado nativo muestra el estado y evita el diálogo de Kodi",
+          "A medias" in r["items"][1][0] and LIS[1].tag.datos.get("setResumePoint") == (0.0, 2700.0)
+          and any(comando.endswith(",noresume)") for etiqueta, comando in LIS[1].menu if etiqueta == "Elegir fuente"))
 with patch.dict(REGISTRO, {"confirmar_capitulo": -1}):
     r = abrir(EP)
     comprobar("capítulo: cancelar la identificación no abre el selector ni reproduce",
@@ -856,8 +868,8 @@ comprobar("progreso: a los 20 min se apunta", pg.apuntar(TMP, pm, 1200, 5640) ==
 r = abrir("")
 comprobar("menú: Continuar viendo películas (1)", any("Continuar viendo películas" in i[0] and "(1)" in i[0] for i in r["items"]))
 r = abrir("?accion=a_medias")
-comprobar("a medias: título con «20:00 de 1:34:00» y barra de progreso", "20:00 de 1:34:00" in r["items"][0][0]
-          and LIS[0].tag.datos.get("setResumePoint") == (1200.0, 5640.0))
+comprobar("a medias: el listado nativo muestra «20:00 de 1:34:00» y deja que pregunte Palantix",
+          "20:00 de 1:34:00" in r["items"][0][0] and LIS[0].tag.datos.get("setResumePoint") == (0.0, 5640.0))
 REGISTRO["menu"] = 0
 r = abrir("?" + urlencode({"accion": "reproducir", "id": 653, "titulo": "Nosferatu", "anio": "1922"}))
 comprobar("película: entrega a Kodi un marcador en el segundo 1200",

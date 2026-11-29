@@ -453,6 +453,10 @@ class VentanaSubmenus(VentanaInicioPrueba):
         self.onAction(types.SimpleNamespace(getId=lambda: 92))
         comprobar("seguimiento visual: Atrás recupera la tarjeta de la serie",
                   self.filas[101].getSelectedItem().etiqueta == "1x04")
+        self.reproducir(url(accion="reproducir", tipo="episodio", e=7, desde_seguimiento=1))
+        comprobar("seguimiento visual: confirmar empieza desde cero sin el diálogo de Kodi",
+                  abiertos_genero[-1].startswith("PlayMedia(")
+                  and "desde_cero=1" in abiertos_genero[-1] and abiertos_genero[-1].endswith(",noresume)"))
         sg.quitar(PP, 4242)
 
 
@@ -490,10 +494,18 @@ def directorio_visual_prueba(destino):
 
 
 gui_generos.WindowXML = VentanaSubmenus
+
+
+def elegir_seguimiento_prueba(destino):
+    if menu_visual.parametros(destino).get("e") == "7":
+        return url(accion="reproducir", tipo="episodio", e=7, desde_cero=1), True
+    return url(accion="capitulos", s=1, enfocar=1), False
+
+
 with patch.dict(sys.modules, {"xbmcgui": gui_generos,
                               "xbmc": types.SimpleNamespace(executebuiltin=abiertos_genero.append)}):
     inicio.abrir(addon_generos, PP, TPestanas(), url, cargar_directorio=directorio_visual_prueba,
-                 elegir_seguimiento=lambda destino: (url(accion="capitulos", s=1, enfocar=1), False))
+                 elegir_seguimiento=elegir_seguimiento_prueba)
 
 print("\n%s" % ("TODO CORRECTO" if not fallos else "%d FALLOS" % fallos))
 sys.exit(1 if fallos else 0)
