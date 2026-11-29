@@ -189,15 +189,18 @@ def titulos(pestana):
 
 def accesos_generos(pestana, url, logo):
     tipo = "tv" if pestana == "series" else "movie"
-    opciones = [{"label": titulo, "label2": titulo, "thumb": logo, "tipo": "genero",
-                 "url": url(accion="explorar", tipo=tipo, gid=gid, genero=titulo)}
-                for gid, titulo in GEN_DESTACADOS[tipo]]
-    opciones.append({"label": "Todos los géneros", "label2": "Todos los géneros", "thumb": logo,
-                     "tipo": "carpeta", "url": url(accion="explorar_generos", tipo=tipo)})
-    etiqueta = "Buscar series" if tipo == "tv" else "Buscar películas"
-    opciones.insert(0, {"label": etiqueta, "label2": etiqueta, "thumb": logo, "tipo": "carpeta",
-                        "url": url(accion="s_buscar" if tipo == "tv" else "buscar")})
-    return opciones
+    return [{"label": titulo, "label2": titulo, "thumb": logo, "tipo": "genero",
+             "url": url(accion="explorar", tipo=tipo, gid=gid, genero=titulo)} for gid, titulo in GEN_DESTACADOS[tipo]]
+
+
+def accesos_catalogo(pestana, url):
+    series = pestana == "series"
+    destinos = [
+        ("Buscar series" if series else "Buscar películas", url(accion="s_buscar" if series else "buscar")),
+        ("Explorar géneros", url(accion="explorar_generos", tipo="tv" if series else "movie")),
+        ("Novedades", url(accion="s_novedades" if series else "novedades_streaming")),
+    ]
+    return [{"label": titulo, "tipo": "carpeta", "url": destino} for titulo, destino in destinos]
 
 
 def pestanas_orden(opciones, orden, tipo, destino):
@@ -263,7 +266,7 @@ def datos_filas(perfil, t, url, favoritas=(), filtrar_peliculas=lambda pelis: pe
              "destacado": "● NUEVO CAPÍTULO" if n.get("nuevo") else "",
              "nuevo": "1" if n.get("nuevo") else "", "tipo": "reproducir",
              "url": url(accion="reproducir", tipo="episodio", id=sid, titulo=d["titulo"], original=d.get("original", ""),
-                        anio=d.get("anio", ""), s=sig["s"], e=sig["e"], capitulo=sig["nombre"],
+                        anio=d.get("anio", ""), s=sig["s"], e=sig["e"], capitulo=sig["nombre"], desde_seguimiento=1,
                         poster=d.get("poster", ""), fondo=d.get("fanart", ""))}
         if ocultar_destripes:
             e["thumb"] = _img(d.get("fanart"), "w780")
@@ -299,6 +302,7 @@ def menu(url, con_trakt=False, con_radio=True):
          ("Películas", "DefaultMovies.png", "pestana", "peliculas"),
          ("Series", "DefaultTVShows.png", "pestana", "series"),
          ("Mis series", "DefaultInProgressShows.png", "carpeta", url(accion="seguir", estado="todos")),
+         ("Volver al vídeo", "DefaultVideo.png", "dialogo", url(accion="volver_video")),
          ("Historial de vistos", "DefaultInProgressShows.png", "carpeta", url(accion="historial_vistos")),
          ("Mi lista", "DefaultFavourites.png", "carpeta", url(accion="favoritas")),
          (TITULO_CINE_LIBRE, "DefaultMovies.png", "carpeta", url(accion="cine_libre")),
@@ -318,7 +322,7 @@ def menu(url, con_trakt=False, con_radio=True):
 
 def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
           filtrar_peliculas=lambda pelis: pelis, cargar_exploracion=None, cargar_directorio=None,
-          refrescar_seguimiento=None):
+          refrescar_seguimiento=None, elegir_seguimiento=None):
     import xbmc
     import xbmcgui
 
@@ -394,7 +398,10 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
             self.clearProperty("estado")
             if pestana != "inicio" and t:
                 filas[100] = accesos_generos(pestana, url, logo)
+                filas[FILA_ACCIONES] = accesos_catalogo(pestana, url)
             nombres = titulos(pestana)
+            if FILA_ACCIONES in filas:
+                nombres[FILA_ACCIONES] = NOMBRE_PESTANA[pestana]
             if pestana == "inicio" and addon.getSetting("inicio_primero_nuevos") == "true":
                 filas[101], filas[102] = filas.get(102, []), filas.get(101, [])
                 nombres[101], nombres[102] = nombres[102], nombres[101]
@@ -522,11 +529,28 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
                 titulo = datos.get("q") if datos.get("accion") in ("buscar", "s_buscar") else ""
                 self.directorio = (destino, titulo or menu_visual.titulo_de(datos, etiqueta), directorio)
                 self.pintar_directorio()
+                if datos.get("accion") == "capitulos" and datos.get("enfocar"):
+                    self.enfocar_capitulo(datos["enfocar"])
             return True
 
+        def enfocar_capitulo(self, episodio):
+            for fid in (101, 102):
+                fila = self.getControl(fid)
+                for i in range(fila.size()):
+                    destino = fila.getListItem(i).getProperty("url")
+                    if menu_visual.parametros(destino).get("e") == episodio:
+                        self.restaurar_foco((fid, i))
+                        return
+
         def pintar_directorio(self):
-            _, titulo, directorio = self.directorio
+            destino, titulo, directorio = self.directorio
             filas, nombres = menu_visual.filas(directorio, logo)
+            datos = menu_visual.parametros(destino)
+            if datos.get("accion") == "capitulos" and datos.get("enfocar"):
+                comunes = {k: datos.get(k, "") for k in ("id", "titulo", "original", "anio")}
+                filas[FILA_ACCIONES] = [{"label": "Ver temporadas", "tipo": "carpeta",
+                                         "url": url(accion="temporadas", **comunes)}]
+                nombres[FILA_ACCIONES] = "Navegación"
             if directorio.orden:
                 opciones, actual, alcance, base = directorio.orden
                 parametros = menu_visual.parametros(base)
@@ -539,7 +563,8 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
                 if 103 not in filas:
                     nombres[FILA_ORDEN] += " · Sin resultados"
             self.setProperty("pestana", titulo)
-            self.pintar_filas(filas, nombres, "No hay elementos en este apartado", foco=103 if 103 in filas else None)
+            foco = 103 if 103 in filas else 101 if datos.get("enfocar") and 101 in filas else None
+            self.pintar_filas(filas, nombres, "No hay elementos en este apartado", foco=foco)
 
         def volver_directorio(self):
             self.directorio, posicion = self.niveles.pop()
@@ -693,7 +718,7 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
             elif tipo == "ajustes":
                 addon.openSettings()
             elif tipo == "reproducir":
-                xbmc.executebuiltin("PlayMedia(%s)" % destino)
+                self.reproducir(destino)
             elif destino:
                 accion = menu_visual.parametros(destino).get("accion")
                 if self.directorio and accion == "explorar_filtros":
@@ -707,6 +732,13 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
                 elif (not cargar_directorio or accion not in menu_visual.TITULOS
                       or not self.abrir_directorio(destino, item.getLabel())):
                     xbmc.executebuiltin("ActivateWindow(Videos,%s,return)" % destino)
+
+        def reproducir(self, destino):
+            if elegir_seguimiento and menu_visual.parametros(destino).get("desde_seguimiento") == "1":
+                destino, reproducir = elegir_seguimiento(destino)
+                if not reproducir:
+                    return self.abrir_directorio(destino, "Capítulos")
+            xbmc.executebuiltin("PlayMedia(%s)" % destino)
 
     ventana = Inicio("palantix-inicio.xml", addon.getAddonInfo("path"), "default", "1080i")
     ventana.doModal()
