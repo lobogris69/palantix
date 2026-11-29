@@ -573,7 +573,7 @@ def ficha_lista(it):
 
 
 CATALOGOS_ORDENABLES = {"tendencias", "populares", "en_cines", "mejor_valoradas", "novedades_streaming",
-                        "s_tendencias", "s_populares", "s_mejor_valoradas", "s_capitulos_recientes",
+                        "s_tendencias", "s_populares", "s_mejor_valoradas", "s_capitulos_recientes", "s_estrenos",
                         "anio", "s_anio", "genero", "s_genero", "saga"}
 
 
@@ -630,6 +630,7 @@ def menu():
     carpeta("Hoy para ti", url(accion="hoy_para_ti"))
     carpeta("Películas", url(accion="m_peliculas"), "DefaultMovies.png")
     carpeta("Series", url(accion="m_series"), "DefaultTVShows.png")
+    carpeta("Volver al vídeo", url(accion="volver_video"), "DefaultVideo.png")
     a_medias = len(progreso.peliculas(PERFIL))
     carpeta("Continuar viendo películas" + ("  " + color("(%d)" % a_medias, AZUL) if a_medias else ""),
             url(accion="a_medias"), "DefaultInProgressShows.png")
@@ -766,7 +767,7 @@ def menu_peliculas():
     carpeta("Populares", url(accion="populares"))
     carpeta("Novedades en streaming", url(accion="novedades_streaming"))
     carpeta("Mejor valoradas", url(accion="mejor_valoradas"))
-    carpeta("Géneros", url(accion="explorar_generos", tipo="movie"))
+    carpeta("Explorar géneros", url(accion="explorar_generos", tipo="movie"))
     carpeta("Por año", url(accion="anios", destino="anio"))
     carpeta("Sagas", url(accion="sagas"))
     carpeta("Buscar película", url(accion="buscar"), "DefaultAddonsSearch.png")
@@ -776,10 +777,11 @@ def menu_peliculas():
 def menu_series():
     carpeta("Series en seguimiento", url(accion="seguir", estado="todos"), "DefaultInProgressShows.png")
     carpeta("Capítulos recientes", url(accion="s_capitulos_recientes"))
+    carpeta("Novedades", url(accion="s_novedades"))
     carpeta("Tendencias de la semana", url(accion="s_tendencias"))
     carpeta("Populares", url(accion="s_populares"))
     carpeta("Mejor valoradas", url(accion="s_mejor_valoradas"))
-    carpeta("Géneros", url(accion="explorar_generos", tipo="tv"))
+    carpeta("Explorar géneros", url(accion="explorar_generos", tipo="tv"))
     carpeta("Por año", url(accion="anios", destino="s_anio"))
     carpeta("Buscar serie", url(accion="s_buscar"), "DefaultAddonsSearch.png")
     xbmcplugin.endOfDirectory(HANDLE)
@@ -791,6 +793,12 @@ def explorar_generos(t):
     carpeta("Todos los géneros", url(accion="explorar", tipo=tipo))
     for genero in generos:
         carpeta(genero["name"], url(accion="explorar", tipo=tipo, gid=genero["id"], genero=genero["name"]))
+    return fin_listado()
+
+
+def menu_novedades_series():
+    carpeta("Series de estreno", url(accion="s_estrenos"), "DefaultTVShows.png")
+    carpeta("Capítulos recientes", url(accion="s_capitulos_recientes"), "DefaultTVShows.png")
     return fin_listado()
 
 
@@ -1023,7 +1031,8 @@ def seguir_viendo(t):
             li = xbmcgui.ListItem("%s  %s" % (cabecera, marca_serie(sid)))
             li.setProperty("IsPlayable", "true")
             destino = url(accion="reproducir", tipo="episodio", s=sig["s"], e=sig["e"],
-                          capitulo=sig["nombre"], poster=d.get("poster", ""), fondo=d.get("fanart", ""), **comun)
+                          capitulo=sig["nombre"], poster=d.get("poster", ""), fondo=d.get("fanart", ""),
+                          desde_seguimiento=1, **comun)
             es_carpeta = False
             texto = "[B]%s:[/B] %dx%02d · %s\n[B]Emitido:[/B] %s\n[B]Te quedan:[/B] %d capítulo%s\n\n%s" % (
                 "Pendiente anterior" if sig.get("pendiente_anterior") else "Siguiente",
@@ -1065,6 +1074,9 @@ def seguir_viendo(t):
                    "fanart": tmdb_mod.TMDB.imagen(d.get("fanart"), "w1280")})
         acciones = [("Ver temporadas", "Container.Update(%s)" % url(accion="temporadas", **comun)),
                     ("Quitar de seguimiento", "RunPlugin(%s)" % url(accion="dejar_seguir", id=sid))]
+        if sig:
+            acciones.insert(0, ("Ver capítulos", "Container.Update(%s)" % capitulos_desde_seguimiento(
+                dict(comun, s=sig["s"], e=sig["e"], poster=d.get("poster", ""), fondo=d.get("fanart", "")))))
         if confirmados and sig and (sig["s"], sig["e"]) not in confirmados:
             actual = (sig["s"], sig["e"])
             s_disp, e_disp = min(confirmados, key=lambda cap: (cap < actual, cap))
@@ -2086,6 +2098,13 @@ def abrir_ventana_kodi(ventana):
     xbmc.executebuiltin("ActivateWindow(%s)" % ventana)
 
 
+def volver_al_video():
+    if xbmc.getCondVisibility("Player.HasVideo"):
+        return abrir_ventana_kodi("fullscreenvideo")
+    xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+    aviso("No hay ningún vídeo en reproducción")
+
+
 def informe_palantix():
     tk, ad = servicio_por_id("trakt"), servicio_por_id("ad")
     lineas = ["Palantix " + ADDON.getAddonInfo("version"),
@@ -2272,7 +2291,7 @@ def elegir_fuentes(ordenadas, titulo, automatico):
         yield fuente, analisis, not restantes
 
 
-def identificar_capitulo(peli, previo):
+def identificar_capitulo(peli, previo, nombre_guardado=""):
     sid = str(peli.tmdb_id)
     seg = mis_series().get(sid) or {}
     vistos = trakt.Trakt(AJ, log=log, timeout=5).historial_episodios(CACHE).get(sid)
@@ -2280,7 +2299,7 @@ def identificar_capitulo(peli, previo):
     estado = "Visto" if visto else "A medias" if previo else "Pendiente"
     nombre = ""
     if visto or ADDON.getSetting("series_sin_destripes") != "true":
-        nombre = PARAMS.get("capitulo") or ""
+        nombre = nombre_guardado
         if not nombre and peli.tmdb_id:
             t = api(obligatoria=False)
             if t:
@@ -2293,44 +2312,80 @@ def identificar_capitulo(peli, previo):
     return nombre, estado
 
 
-def confirmar_capitulo(identidad, titulo, estado, previo):
+def confirmar_capitulo(identidad, titulo, estado, previo, ver_capitulos=False):
     detalle = " · ".join(filter(None, (titulo, estado)))
     primera = "Volver a ver" if estado == "Visto" else "Reproducir desde el principio"
     opciones = [xbmcgui.ListItem(primera, detalle)]
     if previo:
         opciones = [xbmcgui.ListItem("Reanudar desde %s" % progreso.hhmmss(previo["pos"]), detalle),
                     xbmcgui.ListItem("Desde el principio", detalle)]
+    if ver_capitulos:
+        opciones.append(xbmcgui.ListItem("Ver capítulos", "Abrir la temporada y elegir otro episodio"))
     n = xbmcgui.Dialog().select(identidad, opciones, useDetails=True)
-    if n < 0:
+    if n < 0 or (ver_capitulos and n == len(opciones) - 1):
         return None
     return previo["pos"] if previo and n == 0 else 0
 
 
-def reproducir():
-    episodio = PARAMS.get("tipo") == "episodio"
-    peli = Peli(
-        titulo=PARAMS.get("titulo", ""),
-        titulo_original=PARAMS.get("original", ""),
-        anio=int(PARAMS["anio"]) if PARAMS.get("anio", "").isdigit() else 0,
-        tmdb_id=int(PARAMS.get("id", 0)),
-        tipo="episodio" if episodio else "pelicula",
-        temporada=int(PARAMS.get("s", 0)),
-        episodio=int(PARAMS.get("e", 0)),
+def ficha_reproduccion(datos):
+    return Peli(
+        titulo=datos.get("titulo", ""),
+        titulo_original=datos.get("original", ""),
+        anio=int(datos["anio"]) if datos.get("anio", "").isdigit() else 0,
+        tmdb_id=int(datos.get("id", 0)),
+        tipo="episodio" if datos.get("tipo") == "episodio" else "pelicula",
+        temporada=int(datos.get("s", 0)),
+        episodio=int(datos.get("e", 0)),
     )
-    identidad = "%dx%02d · %s" % (peli.temporada, peli.episodio, peli.titulo) if episodio else peli.titulo
+
+
+def marcador_reproduccion(peli):
+    return progreso.de(PERFIL, {"tipo": peli.tipo, "tmdb": peli.tmdb_id, "s": peli.temporada, "e": peli.episodio})
+
+
+def identidad_capitulo(peli):
+    return "%dx%02d · %s" % (peli.temporada, peli.episodio, peli.titulo)
+
+
+def capitulos_desde_seguimiento(datos):
+    comunes = {k: datos.get(k, "") for k in ("id", "s", "titulo", "original", "anio", "poster", "fondo")}
+    return url(accion="capitulos", enfocar=max(1, int(datos["e"]) - 1), **comunes)
+
+
+def elegir_desde_seguimiento(destino):
+    datos = menu_visual.parametros(destino)
+    peli = ficha_reproduccion(datos)
+    previo = marcador_reproduccion(peli)
+    nombre, estado = identificar_capitulo(peli, previo, datos.get("capitulo", ""))
+    desde = confirmar_capitulo(identidad_capitulo(peli), nombre, estado, previo, ver_capitulos=True)
+    if desde is None:
+        return capitulos_desde_seguimiento(datos), False
+    datos.pop("desde_seguimiento", None)
+    datos["continuar" if desde else "desde_cero"] = 1
+    return url(**datos), True
+
+
+def reproducir():
+    peli = ficha_reproduccion(PARAMS)
+    episodio = peli.tipo == "episodio"
+    identidad = identidad_capitulo(peli) if episodio else peli.titulo
     desde = 0
-    previo = progreso.de(PERFIL, {"tipo": peli.tipo, "tmdb": peli.tmdb_id, "s": peli.temporada, "e": peli.episodio})
-    titulo_capitulo, estado = identificar_capitulo(peli, previo) if episodio else ("", "")
+    previo = marcador_reproduccion(peli)
+    titulo_capitulo, estado = identificar_capitulo(peli, previo, PARAMS.get("capitulo", "")) if episodio else ("", "")
     nombre = " · ".join(filter(None, (identidad, titulo_capitulo)))
     if PARAMS.get("reintentar"):
         offset = PARAMS.get("desde", "0")
         desde = min(int(offset), 86400) if offset.isascii() and offset.isdecimal() and len(offset) <= 5 else 0
-    elif episodio and not PARAMS.get("desde_cero") and (previo or not PARAMS.get("siguiente_auto")):
-        desde = confirmar_capitulo(identidad, titulo_capitulo, estado, previo)
-        if desde is None:
-            return no_reproducir()
     elif previo and PARAMS.get("continuar") and not PARAMS.get("desde_cero"):
         desde = previo["pos"]
+    elif episodio and not (PARAMS.get("desde_cero") or PARAMS.get("continuar")) and (previo or not PARAMS.get("siguiente_auto")):
+        seguimiento_activo = bool(PARAMS.get("desde_seguimiento"))
+        desde = confirmar_capitulo(identidad, titulo_capitulo, estado, previo, ver_capitulos=seguimiento_activo)
+        if desde is None:
+            no_reproducir()
+            if seguimiento_activo:
+                xbmc.executebuiltin("Container.Update(%s)" % capitulos_desde_seguimiento(PARAMS))
+            return
     elif previo and not PARAMS.get("desde_cero"):
         n = xbmcgui.Dialog().contextmenu(["Reanudar desde %s" % progreso.hhmmss(previo["pos"]), "Desde el principio"])
         if n < 0:
@@ -2491,6 +2546,8 @@ def reproducir_directo():
 SIN_TMDB = {
     "m_peliculas": menu_peliculas,
     "m_series": menu_series,
+    "s_novedades": menu_novedades_series,
+    "volver_video": volver_al_video,
     "reproducir": reproducir,
     "reproducir_directo": reproducir_directo,
     "vincular": vincular,
@@ -2565,7 +2622,7 @@ def con_tmdb(t, accion, page):
     vp = varias_paginas
     if accion in ("tendencias", "populares", "en_cines", "mejor_valoradas", "novedades_streaming"):
         listar(vp(getattr(t, accion), page), accion)
-    elif accion in ("s_tendencias", "s_populares", "s_mejor_valoradas", "s_capitulos_recientes"):
+    elif accion in ("s_tendencias", "s_populares", "s_mejor_valoradas", "s_capitulos_recientes", "s_estrenos"):
         listar_series(vp(getattr(t, accion), page), accion)
     elif accion == "anio":
         listar(vp(lambda n: t.por_anio(anio, n), page), "anio", a=anio)
@@ -2680,7 +2737,7 @@ def abrir_inicio():
                      filtrar_peliculas=peliculas_disponibles,
                      cargar_exploracion=lambda parametros, pagina: resultados_explorar(t, pagina, parametros),
                      cargar_directorio=lambda destino, mutacion=False: cargar_menu_visual(t, destino, mutacion),
-                     refrescar_seguimiento=lambda: refrescar_seguimiento(t))
+                     refrescar_seguimiento=lambda: refrescar_seguimiento(t), elegir_seguimiento=elegir_desde_seguimiento)
     except Exception as e:  # si la pantalla nueva fallase en alguna tele, que no te quedes sin Palantix
         log("Inicio falló, abro el menú clásico: %s" % e)
         xbmc.executebuiltin("Container.Update(%s)" % url(accion="clasico"))

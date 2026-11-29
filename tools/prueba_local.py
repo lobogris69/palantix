@@ -539,11 +539,24 @@ comprobar("favorita quitada", r["items"] == [])
 
 # ---------------------------------------------------------------- series
 r = abrir("?accion=m_series")
-comprobar("menú Series integra seguimiento y Capítulos recientes",
-          len(r["items"]) == 8 and r["items"][0][0] == "Series en seguimiento" and r["items"][1][0] == "Capítulos recientes")
+comprobar("menú Series integra seguimiento, novedades y exploración de géneros",
+          r["items"][0][0] == "Series en seguimiento"
+          and {"Capítulos recientes", "Novedades", "Explorar géneros"}.issubset({t for t, _ in r["items"]}))
+r = abrir("?accion=s_novedades")
+comprobar("Novedades de series ofrece estrenos y nuevos capítulos", [t for t, _ in r["items"]] ==
+          ["Series de estreno", "Capítulos recientes"])
 r = abrir("?accion=m_peliculas")
 comprobar("menú Películas con Novedades en streaming",
           len(r["items"]) == 8 and any(i[0] == "Novedades en streaming" for i in r["items"]))
+REGISTRO["builtin"] = []
+with patch.object(sys.modules["xbmc"], "getCondVisibility", side_effect=lambda cond: cond == "Player.HasVideo"):
+    abrir("?accion=volver_video")
+comprobar("volver al vídeo abre pantalla completa sin iniciar otra reproducción",
+          REGISTRO["builtin"] == ["ActivateWindow(fullscreenvideo)"])
+REGISTRO["builtin"] = []
+r = abrir("?accion=volver_video")
+comprobar("volver al vídeo avisa si no hay ninguna reproducción",
+          not REGISTRO["builtin"] and "No hay ningún vídeo en reproducción" in r["avisos"])
 r = abrir("?accion=anios&destino=anio")
 comprobar("por año: empieza por el año actual", r["items"][0][0] == __import__("time").strftime("%Y"))
 r = abrir("?accion=anio&a=2001")
@@ -1023,7 +1036,7 @@ with tempfile.TemporaryDirectory() as cache:
         comprobar("una configuración distinta de idioma vuelve a comprobar",
                   indice.filtrar([otro], cache, (config[0], {"idioma": "LAT"})) == ([], True))
 
-def probar_menu_visual(addon, perfil, t, url, cargar_directorio, **kwargs):
+def probar_menu_visual(addon, perfil, t, url, cargar_directorio, elegir_seguimiento, **kwargs):
     from resources.lib import explorar, menu_visual
 
     # runpy sustituye argv[0]; en Kodi es la URL base del complemento.
@@ -1069,6 +1082,19 @@ def probar_menu_visual(addon, perfil, t, url, cargar_directorio, **kwargs):
     comprobar("género ordenado: usa orden de TMDB antes de paginar en series y películas",
               explorar.consulta("tv", "80", explorar.filtros({"orden": "antiguo"}), 2)["sort_by"] == "first_air_date.asc"
               and explorar.consulta("movie", "53", explorar.filtros({"orden": "titulo"}), 1)["sort_by"] == "title.asc")
+    destino = url(accion="reproducir", tipo="episodio", id=100, s=1, e=7, titulo="Ficción",
+                  capitulo="Siete", desde_seguimiento=1)
+    for opcion in (-1, 1):
+        with patch.dict(REGISTRO, {"confirmar_capitulo": opcion}):
+            alternativo, reproducir = elegir_seguimiento(destino)
+        datos = menu_visual.parametros(alternativo)
+        comprobar("seguimiento: Cancelar o Ver capítulos abre la temporada y señala el 1x06",
+                  not reproducir and datos.get("accion") == "capitulos" and datos.get("enfocar") == "6"
+                  and datos.get("id") == "100" and datos.get("s") == "1")
+    alternativo, reproducir = elegir_seguimiento(destino)
+    datos = menu_visual.parametros(alternativo)
+    comprobar("seguimiento: confirmar conserva el 1x07 sin abrir un segundo diálogo",
+              reproducir and datos.get("e") == "7" and datos.get("desde_cero") == "1" and "desde_seguimiento" not in datos)
 
 
 REGISTRO["builtin"] = []

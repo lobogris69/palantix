@@ -14,7 +14,8 @@ TITULOS = {
     "historial_vistos": "Historial de vistos", "tendencias": "Tendencias", "populares": "Populares",
     "en_cines": "En cines", "mejor_valoradas": "Mejor valoradas", "novedades_streaming": "Novedades en streaming",
     "s_tendencias": "Series del momento", "s_populares": "Series populares", "s_mejor_valoradas": "Mejor valoradas",
-    "s_capitulos_recientes": "Capítulos recientes", "anio": "Películas", "s_anio": "Series",
+    "s_capitulos_recientes": "Capítulos recientes", "s_novedades": "Novedades", "s_estrenos": "Series de estreno",
+    "anio": "Películas", "s_anio": "Series",
     "sagas": "Sagas", "sagas_buscar": "Buscar saga", "saga": "Saga", "elegir_juntos": "Elegir juntos",
     "explorar_generos": "Explorar géneros", "explorar": "Géneros", "explorar_ficha": "Ficha",
     "donde_ver": "Dónde ver", "seguir": "Series en seguimiento", "trakt_pend": "Pendientes de Trakt",
@@ -27,7 +28,7 @@ DIALOGOS = {
     "deportes_anadir", "deportes_recordatorio", "deportes_detener", "perfiles_kodi", "actualizar",
     "valorar_visto", "ajustes_serie", "perfiles_visto", "perfiles_elegir", "aviso_plataforma", "oferta_streaming",
     "lista_nueva", "lista_ayuda", "asistente_configuracion", "copiar_preferencias", "orden_idiomas",
-    "ajustes", "vincular", "cuenta", "estado_indice", "tmdb_clave", "aviso_fuente", "trailer",
+    "ajustes", "vincular", "cuenta", "estado_indice", "tmdb_clave", "aviso_fuente", "trailer", "volver_video",
 }
 _MUTACIONES = {
     "marcar_capitulo", "valorar_visto", "fav_poner", "fav_quitar", "lista_nueva", "lista_quitar", "lista_renombrar",

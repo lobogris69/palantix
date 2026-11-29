@@ -258,8 +258,13 @@ comprobar("inicio: la segunda vez abre al instante (catálogo en caché, sin ped
 filas = inicio.datos_filas(tempfile.mkdtemp(), None, url)
 comprobar("inicio: sin clave de TMDB no se rompe (filas vacías)", all(v == [] for v in filas.values()))
 comprobar("inicio: menú lateral con Buscar, Películas, Series... y Menú clásico",
-          [m[0] for m in inicio.menu(url)] == ["Inicio", "Hoy para ti", "Buscar", "Películas", "Series", "Mis series", "Historial de vistos", "Mi lista",
-                                                "Cine libre y documentales", "TV", "TV internacional", "Radio", "Mis listas", "Ajustes", "Actualizar", "Menú clásico", "Salir"])
+          [m[0] for m in inicio.menu(url)] == ["Inicio", "Hoy para ti", "Buscar", "Películas", "Series", "Mis series",
+                                               "Volver al vídeo", "Historial de vistos", "Mi lista", "Cine libre y documentales",
+                                               "TV", "TV internacional", "Radio", "Mis listas", "Ajustes", "Actualizar",
+                                               "Menú clásico", "Salir"])
+comprobar("Películas: Novedades abre el catálogo de estrenos en streaming",
+          any(a["label"] == "Novedades" and "accion=novedades_streaming" in a["url"]
+              for a in inicio.accesos_catalogo("peliculas", url)))
 
 # ---------------------------------------------------------------- pestañas Películas y Series
 class TPestanas(TFalso):
@@ -412,9 +417,13 @@ class VentanaSubmenus(VentanaInicioPrueba):
         self.onAction(types.SimpleNamespace(getId=lambda: 92))
         comprobar("submenús: Atrás vuelve a la serie seleccionada",
                   self.foco == 106 and self.filas[106].getSelectedItem().etiqueta == serie)
-        self.setFocusId(100)
-        self.filas[100].selectItem(0)
-        self.onClick(100)
+        accesos = inicio.FILA_ACCIONES
+        comprobar("Series: géneros y novedades aparecen junto a Buscar series",
+                  [item.etiqueta for item in self.filas[accesos].items] ==
+                  ["Buscar series", "Explorar géneros", "Novedades"])
+        self.setFocusId(accesos)
+        self.filas[accesos].selectItem(0)
+        self.onClick(accesos)
         orden = self.filas[inicio.FILA_ORDEN]
         comprobar("búsqueda visual: el texto y las pestañas aparecen juntos",
                   self.propiedades["pestana"] == "Mi serie" and orden.items[0].etiqueta == "Relevancia")
@@ -425,7 +434,7 @@ class VentanaSubmenus(VentanaInicioPrueba):
                   and orden.getSelectedItem().getProperty("activa") == "1")
         self.onAction(types.SimpleNamespace(getId=lambda: 92))
         comprobar("búsqueda visual: Atrás vuelve directamente al acceso Buscar series",
-                  self.foco == 100 and self.filas[100].getSelectedItem().etiqueta == "Buscar series")
+                  self.foco == accesos and self.filas[accesos].getSelectedItem().etiqueta == "Buscar series")
         menu_lateral = self.filas[200]
         mis_series = next(i for i, item in enumerate(menu_lateral.items) if item.etiqueta == "Mis series")
         menu_lateral.selectItem(mis_series)
@@ -437,6 +446,13 @@ class VentanaSubmenus(VentanaInicioPrueba):
         self.onInit()
         comprobar("seguimiento visual: al volver del vídeo actualiza el episodio y conserva el foco",
                   self.foco == 101 and self.filas[101].getSelectedItem().etiqueta == "1x04")
+        self.onClick(101)
+        comprobar("seguimiento visual: cancelar abre los capítulos dentro de Palantix",
+                  self.foco == 101 and self.filas[101].getSelectedItem().etiqueta == "1x01. Piloto"
+                  and self.filas[accesos].items[0].etiqueta == "Ver temporadas")
+        self.onAction(types.SimpleNamespace(getId=lambda: 92))
+        comprobar("seguimiento visual: Atrás recupera la tarjeta de la serie",
+                  self.filas[101].getSelectedItem().etiqueta == "1x04")
         sg.quitar(PP, 4242)
 
 
@@ -454,10 +470,12 @@ def directorio_visual_prueba(destino):
         contenido, etiqueta, siguiente = "tvshows", param.get("orden", "origen"), url(accion="temporadas", id=1)
     elif accion == "seguir":
         episodio = 4 if "4242" in sg.leer(PP) else 2
-        contenido, etiqueta, siguiente = "episodes", "1x%02d" % episodio, url(accion="reproducir", e=episodio)
+        contenido, etiqueta, siguiente = "episodes", "1x%02d" % episodio, url(accion="reproducir", e=episodio, desde_seguimiento=1)
     else:
         return None
     item = ElementoVisual(etiqueta)
+    if accion == "seguir":
+        item.setProperty("IsPlayable", "true")
     item.getArt = lambda k: "/p.jpg"
     item.tag.getDuration = lambda: 90
     item.tag.getPlot = lambda: ""
@@ -474,7 +492,8 @@ def directorio_visual_prueba(destino):
 gui_generos.WindowXML = VentanaSubmenus
 with patch.dict(sys.modules, {"xbmcgui": gui_generos,
                               "xbmc": types.SimpleNamespace(executebuiltin=abiertos_genero.append)}):
-    inicio.abrir(addon_generos, PP, TPestanas(), url, cargar_directorio=directorio_visual_prueba)
+    inicio.abrir(addon_generos, PP, TPestanas(), url, cargar_directorio=directorio_visual_prueba,
+                 elegir_seguimiento=lambda destino: (url(accion="capitulos", s=1, enfocar=1), False))
 
 print("\n%s" % ("TODO CORRECTO" if not fallos else "%d FALLOS" % fallos))
 sys.exit(1 if fallos else 0)

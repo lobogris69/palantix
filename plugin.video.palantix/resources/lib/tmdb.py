@@ -148,6 +148,12 @@ class TMDB:
     def s_tendencias(self, page=1):
         return self._get("/trending/tv/week", page=page)
 
+    def s_estrenos(self, page=1):
+        hoy = date.today()
+        return self._get("/discover/tv", page=page, sort_by="first_air_date.desc",
+                         **{"first_air_date.gte": (hoy - timedelta(days=60)).isoformat(),
+                            "first_air_date.lte": hoy.isoformat()})
+
     def s_capitulos_recientes(self, page=1):
         """Series con emisiones recientes dejando dos días desde la emisión."""
         hasta = date.today() - timedelta(days=2)
