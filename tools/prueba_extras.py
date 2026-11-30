@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import types
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin.video.palantix"))
 from resources.lib import intro, subtitulos, trakt  # noqa: E402
@@ -197,9 +198,45 @@ for i in range(30):
     d4.paso(600 + i * 40, "", 100.0 + i)  # adelantar a los 10 min: no es la intro
 comprobar("intro: saltos pasados los 8 primeros minutos no se aprenden", "300" not in intro.leer(TMP))
 comprobar("intro: capítulo «Opening» del vídeo", intro.Detector(TMP, dict(m, tmdb=400)).paso(5, "Opening", 1.0) == ("capitulo", None))
-comprobar("intro: no salta en películas", intro.Detector(TMP, {"tipo": "pelicula", "tmdb": 1}).sid is None)
+comprobar("intro: no se abre en una película aunque el vídeo tenga capítulo Opening",
+          intro.Detector(TMP, {"tipo": "pelicula", "tmdb": 1}).paso(5, "Opening", 1.0) is None)
+en_ajustes = intro.Detector(TMP, m)
+comprobar("intro: si los controles están abiertos, espera a que se cierren",
+          en_ajustes.paso(5, "Opening", 1.0, ofrecer=False) is None and not en_ajustes.ofrecido
+          and en_ajustes.paso(6, "Opening", 2.0) == ("capitulo", None))
 intro.aprender(TMP, 100, 64, 157)
 comprobar("intro: un segundo salto parecido afina la media", intro.leer(TMP)["100"] == {"inicio": 62.0, "fin": 155.0, "veces": 2})
+
+eventos_intro = []
+ventanas_intro = []
+visibles_intro = {"Window.IsActive(fullscreenvideo)", intro.CONTROLES_KODI}
+
+
+class VentanaIntroPrueba:
+    def __init__(self, *args):
+        ventanas_intro.append(self)
+
+    def show(self):
+        eventos_intro.append("mostrar")
+
+    def close(self):
+        eventos_intro.append("cerrar")
+
+
+addon_intro = types.SimpleNamespace(getAddonInfo=lambda _k: "")
+kodi_intro = types.SimpleNamespace(getCondVisibility=visibles_intro.__contains__, executebuiltin=eventos_intro.append,
+                                   Player=lambda: types.SimpleNamespace(isPlayingVideo=lambda: True))
+with patch.dict(sys.modules, {"xbmc": kodi_intro, "xbmcgui": types.SimpleNamespace(WindowXMLDialog=VentanaIntroPrueba)}):
+    comprobar("intro: con audio, subtítulos o el menú de Kodi visibles no crea un diálogo",
+              not intro.mostrar_boton(addon_intro) and not ventanas_intro)
+    visibles_intro.remove(intro.CONTROLES_KODI)
+    kodi_intro.sleep = lambda _ms: ventanas_intro[-1].onAction(types.SimpleNamespace(getId=lambda: 4))
+    comprobar("intro: al pulsar una flecha devuelve el control al menú de vídeo",
+              not intro.mostrar_boton(addon_intro) and eventos_intro == ["mostrar", "cerrar", "Action(OSD,fullscreenvideo)"])
+    eventos_intro.clear()
+    kodi_intro.sleep = lambda _ms: ventanas_intro[-1].onClick(3001)
+    comprobar("intro: el botón sigue permitiendo saltar la intro",
+              intro.mostrar_boton(addon_intro) and eventos_intro == ["mostrar", "cerrar"])
 
 # ---------------------------------------------------------------- pantalla de inicio (filas)
 from resources.lib import inicio, progreso as pg, seguimiento as sg, novedades as nv  # noqa: E402
@@ -304,7 +341,6 @@ comprobar("menú lateral: Películas y Series cambian de pestaña sin salir",
 
 # Abre Suspense desde la misma pantalla que verá el usuario.
 from resources.lib import explorar  # noqa: E402
-from unittest.mock import patch  # noqa: E402
 
 acciones_genero = inicio.accesos_generos("peliculas", url, "logo.png")
 comprobar("géneros: accesos directos a Suspense y a ocho géneros nuevos",

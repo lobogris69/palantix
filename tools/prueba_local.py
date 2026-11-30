@@ -736,7 +736,13 @@ REGISTRO["builtin"] = []
 rep.vigilar()
 comprobar("servicio: a 100 s del final todavía no ofrece nada", REGISTRO["builtin"] == [])
 rep.getTime = lambda: 2680.0  # faltan 20 s
-rep.vigilar()
+from resources.lib.intro import CONTROLES_KODI  # noqa: E402
+with patch.object(kodi, "getCondVisibility", side_effect=lambda c: c in ("Window.IsActive(fullscreenvideo)", CONTROLES_KODI)):
+    rep.vigilar()
+    comprobar("servicio: no interrumpe los ajustes de vídeo para ofrecer el siguiente capítulo",
+              not REGISTRO["builtin"] and not rep.ofrecido)
+with patch.object(kodi, "getCondVisibility", side_effect=lambda c: c == "Window.IsActive(fullscreenvideo)"):
+    rep.vigilar()
 comprobar("servicio: a 20 s del final lanza el siguiente capítulo", REGISTRO["builtin"] and "e=2" in REGISTRO["builtin"][0])
 rep.vigilar()
 comprobar("servicio: no lo ofrece dos veces", len(REGISTRO["builtin"]) == 1)

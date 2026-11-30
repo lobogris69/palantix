@@ -155,10 +155,14 @@ class Reproductor(xbmc.Player):
         aviso = int(ajuste("siguiente_seg", "30") or 30)
         if (self.siguiente and not self.ofrecido and ajuste("siguiente_activo", "true") == "true"
                 and 0 < quedan <= aviso and total > 300):
-            self.ofrecido = True
-            self.ofrecer_siguiente(quedan)
+            from resources.lib.intro import puede_mostrar_aviso
+
+            if puede_mostrar_aviso(xbmc):
+                self.ofrecido = True
+                self.ofrecer_siguiente(quedan)
 
     def ofrecer_siguiente(self, quedan):
+        from resources.lib.intro import controles_en_uso
         from resources.lib.progreso import comando_reproducir
 
         sig = self.siguiente
@@ -166,7 +170,7 @@ class Reproductor(xbmc.Player):
         dlg = xbmcgui.DialogProgress()
         dlg.create("Siguiente capítulo", "%s\nEmpieza en %d s. Pulsa Cancelar para terminar de ver este." % (sig["etiqueta"], espera))
         for i in range(espera * 10):
-            if dlg.iscanceled() or not self.isPlayingVideo():
+            if dlg.iscanceled() or not self.isPlayingVideo() or controles_en_uso(xbmc):
                 dlg.close()
                 return
             dlg.update(int(100 * i / (espera * 10)),
