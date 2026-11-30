@@ -135,7 +135,7 @@ def tarjeta(destino, elemento, carpeta, logo, episodios):
     return {"label": etiqueta, "label2": etiqueta, "plot": tag.getPlot(),
             "poster": poster or thumb, "thumb": thumb, "fanart": fanart,
             "info": " · ".join(filter(None, ("%d min" % round(duracion / 60) if duracion else "", marca))),
-            "destacado": marca, "seguida": marca, "tipo": tipo, "url": destino,
+            "destacado": marca, "seguida": marca, "visto": "1" if visto else "", "tipo": tipo, "url": destino,
             "resume": (pos, total) if pos and total else None, "contexto": elemento.contexto}
 
 

@@ -338,7 +338,7 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
         tag.setPlot(e.get("plot", ""))
         if e.get("resume"):
             tag.setResumePoint(float(e["resume"][0]), float(e["resume"][1]))
-        for k in ("info", "destacado", "nuevo", "seguida", "a_medias", "tipo", "url", "activa"):
+        for k in ("info", "destacado", "nuevo", "seguida", "visto", "a_medias", "tipo", "url", "activa"):
             item.setProperty(k, e.get(k, ""))
         if e.get("contexto"):
             item.setProperty("contexto", json.dumps(e["contexto"]))

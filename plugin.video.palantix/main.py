@@ -1333,7 +1333,7 @@ def capitulos(t):
         if visto:
             nombre += "  " + color("✓ VISTO", VERDE)
         elif (n_s, n_e) in confirmados:
-            nombre += "  " + color("Con fuente", VERDE)
+            nombre += "  " + color("Con fuente", AZUL)
         li = xbmcgui.ListItem(nombre)
         li.setArt({"thumb": tmdb_mod.TMDB.imagen(ep.get("still_path"), "w300") if not spoiler else "",
                    "poster": tmdb_mod.TMDB.imagen(temp.get("poster_path") or PARAMS.get("poster")),
