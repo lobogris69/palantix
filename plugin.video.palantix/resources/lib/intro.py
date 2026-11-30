@@ -17,6 +17,18 @@ NOMBRE_INTRO = re.compile(r"\b(intro|opening|op|cabecera|apertura|cr[eé]ditos? 
 VENTANA_INICIAL = 8 * 60   # solo se aprenden saltos en los primeros 8 minutos
 SALTO_MIN, SALTO_MAX = 20, 180
 MARGEN = 4                 # el botón aparece un poco antes y dura unos segundos
+CONTROLES_KODI = " | ".join("Window.IsVisible(%s)" % ventana for ventana in (
+    "videoosd", "osdaudiosettings", "osdsubtitlesettings", "osdvideosettings", "subtitlesearch",
+))
+
+
+def controles_en_uso(xbmc):
+    return (not xbmc.getCondVisibility("Window.IsActive(fullscreenvideo)")
+            or xbmc.getCondVisibility(CONTROLES_KODI))
+
+
+def puede_mostrar_aviso(xbmc):
+    return not controles_en_uso(xbmc) and not xbmc.getCondVisibility("System.HasActiveModalDialog")
 
 
 def _ruta(perfil):
@@ -64,16 +76,19 @@ class Detector:
         self.ofrecido = False
         self.saltado_por_boton = False
 
-    def paso(self, actual, capitulo="", ahora=None):
+    def paso(self, actual, capitulo="", ahora=None, ofrecer=True):
+        if not self.sid:
+            return None
         import time
         ahora = time.time() if ahora is None else ahora
         evento = None
         # 1) capítulo del vídeo con nombre de intro
-        if capitulo and NOMBRE_INTRO.search(capitulo) and not self.ofrecido:
+        if ofrecer and capitulo and NOMBRE_INTRO.search(capitulo) and not self.ofrecido:
             self.ofrecido = True
             evento = ("capitulo", None)
         # 2) intro aprendida para esta serie
-        elif self.intro and not self.ofrecido and self.intro["inicio"] - 1 <= actual <= self.intro["inicio"] + MARGEN:
+        elif (ofrecer and self.intro and not self.ofrecido
+              and self.intro["inicio"] - 1 <= actual <= self.intro["inicio"] + MARGEN):
             self.ofrecido = True
             evento = ("ofrecer", self.intro["fin"])
         # 3) aprender: saltos manuales hacia delante al principio del capítulo.
@@ -123,9 +138,9 @@ class SaltarIntro:
 
     def al_avanzar(self, meta, reproductor, actual, total):
         import xbmc
-        if not self.detector:
+        if not self.detector or not self.detector.sid:
             return
-        evento = self.detector.paso(actual, xbmc.getInfoLabel("Player.ChapterName"))
+        evento = self.detector.paso(actual, xbmc.getInfoLabel("Player.ChapterName"), ofrecer=puede_mostrar_aviso(xbmc))
         if evento:
             tipo, destino = evento
             if mostrar_boton(self.addon):
@@ -144,19 +159,42 @@ def mostrar_boton(addon, segundos=10):
     import xbmc
     import xbmcgui
 
+    if not puede_mostrar_aviso(xbmc):
+        return False
+
     class Boton(xbmcgui.WindowXMLDialog):
         pulsado = False
+        cerrado = False
+        abrir_osd = False
 
         def onClick(self, control_id):
-            Boton.pulsado = True
-            self.close()
+            if control_id == 3001:
+                self.pulsado = True
+                self.cerrar()
+
+        def onAction(self, accion):
+            codigo = accion.getId()
+            if codigo in (1, 2, 3, 4, 24, 117):
+                self.abrir_osd = True
+                self.cerrar()
+            elif codigo in (9, 10, 18, 92):
+                self.cerrar()
+
+        def cerrar(self):
+            if not self.cerrado:
+                self.cerrado = True
+                self.close()
 
     ventana = Boton("palantix-saltar.xml", addon.getAddonInfo("path"), "default", "1080i")
+    reproductor = xbmc.Player()
     ventana.show()
-    for _ in range(segundos * 10):
-        if Boton.pulsado or not xbmc.Player().isPlayingVideo():
-            break
-        xbmc.sleep(100)
-    ventana.close()
-    del ventana
-    return Boton.pulsado
+    try:
+        for _ in range(segundos * 10):
+            if ventana.cerrado or not reproductor.isPlayingVideo() or controles_en_uso(xbmc):
+                break
+            xbmc.sleep(100)
+    finally:
+        ventana.cerrar()
+    if ventana.abrir_osd and reproductor.isPlayingVideo() and not controles_en_uso(xbmc):
+        xbmc.executebuiltin("Action(OSD,fullscreenvideo)")
+    return ventana.pulsado
