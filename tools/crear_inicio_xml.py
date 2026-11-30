@@ -13,6 +13,8 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SALIDA = os.path.join(RAIZ, "plugin.video.palantix", "resources", "skins", "default", "1080i", "palantix-inicio.xml")
 
 ACENTO = "FF14A9FF"      # azul Palantix
+FONDO_VISTO = "FF177647"
+TEXTO_VISTO = "FF5FE69A"
 FONDO = "FF0B0B10"
 TEXTO2 = "FFB8BCC8"
 
@@ -54,9 +56,13 @@ def capa_item(forma, enfocado, fid=0):
              '<control type="label"><width>110</width><height>34</height><align>center</align><aligny>center</aligny>'
              '<font>font10</font><textcolor>FFFFFFFF</textcolor><label>[B]NUEVO[/B]</label></control></control>' % (w - 104))
     seguida = ('<control type="group"><left>15</left><top>20</top><visible>!String.IsEmpty(ListItem.Property(seguida))</visible>'
-               '<control type="image"><width>165</width><height>34</height><texture colordiffuse="FF2764A3">pildora.png</texture></control>'
+               '<control type="image"><width>165</width><height>34</height><texture colordiffuse="FF2764A3">pildora.png</texture>'
+               '<visible>!String.IsEqual(ListItem.Property(visto),1)</visible></control>'
+               '<control type="image"><width>165</width><height>34</height><texture colordiffuse="%s">pildora.png</texture>'
+               '<visible>String.IsEqual(ListItem.Property(visto),1)</visible></control>'
                '<control type="label"><width>165</width><height>34</height><align>center</align><aligny>center</aligny>'
-               '<font>font10</font><textcolor>FFFFFFFF</textcolor><label>[B]$INFO[ListItem.Property(seguida)][/B]</label></control></control>')
+               '<font>font10</font><textcolor>FFFFFFFF</textcolor><label>[B]$INFO[ListItem.Property(seguida)][/B]</label></control></control>'
+               % FONDO_VISTO)
     a_medias = ('<control type="group"><left>15</left><top>20</top><visible>String.IsEqual(ListItem.Property(a_medias),1)</visible>'
                 '<control type="image"><width>114</width><height>34</height><texture colordiffuse="FF2764A3">pildora.png</texture></control>'
                 '<control type="label"><width>114</width><height>34</height><align>center</align><aligny>center</aligny>'
@@ -120,7 +126,13 @@ def cartel(fid):
                     <width>1100</width><height>40</height>
                     <font>font13</font><textcolor>%(acento)s</textcolor>
                     <label>[B]$INFO[%(c)s.Property(destacado)][/B]</label>
-                    <visible>!String.IsEmpty(%(c)s.Property(destacado))</visible>
+                    <visible>!String.IsEmpty(%(c)s.Property(destacado)) + !String.IsEqual(%(c)s.Property(visto),1)</visible>
+                </control>
+                <control type="label">
+                    <width>1100</width><height>40</height>
+                    <font>font13</font><textcolor>%(visto)s</textcolor>
+                    <label>[B]$INFO[%(c)s.Property(destacado)][/B]</label>
+                    <visible>String.IsEqual(%(c)s.Property(visto),1)</visible>
                 </control>
                 <control type="label">
                     <width>1100</width><height>46</height>
@@ -134,7 +146,7 @@ def cartel(fid):
                     <label>$INFO[%(c)s.Plot]</label>
                 </control>
             </control>
-        </control>''' % {"id": fid, "c": c, "acento": ACENTO, "t2": TEXTO2}
+        </control>''' % {"id": fid, "c": c, "acento": ACENTO, "visto": TEXTO_VISTO, "t2": TEXTO2}
 
 
 def fila_compacta(fid):
