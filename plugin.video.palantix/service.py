@@ -234,7 +234,7 @@ def comprobar_novedades():
 
 
 def actualizar_solo():
-    """Avisa al detectar una versión y solicita la búsqueda automática si está habilitada."""
+    """Avisa al detectar una versión. En Android, Kodi gestiona la instalación."""
     addon = xbmcaddon.Addon()
     try:
         from resources.lib import actualizar
@@ -246,7 +246,8 @@ def actualizar_solo():
                 "Palantix", "Versión %s disponible. Actualiza desde la ficha del complemento en Kodi." % remota,
                 addon.getAddonInfo("icon"), 8000)
             addon.setSetting("ultima_version_avisada", remota)
-        if addon.getSetting("auto_actualizar") != "false":
+        if (not xbmc.getCondVisibility("System.Platform.Android")
+                and addon.getSetting("auto_actualizar") != "false"):
             actualizar.pedir_a_kodi(log)
     except Exception as e:
         log("Actualización: %s" % e)
@@ -341,15 +342,9 @@ def main():
     segundos = 0
     pendiente = None
     ultimo_aviso = -60
-    if xbmc.getCondVisibility("System.Platform.Android"):
-        from resources.lib import vpn
-    else:
-        vpn = None
     with ThreadPoolExecutor(max_workers=1) as consultas:
         while not monitor.abortRequested():
             reproductor.vigilar()
-            if vpn and segundos % 5 == 0:
-                vpn.publicar(VENTANA)
             if segundos % 3 == 0 and (pendiente is None or pendiente.done()):
                 if pendiente is not None and pendiente.exception() is not None:
                     log("No se pudo actualizar el índice de fuentes")
