@@ -1,5 +1,4 @@
 """Comprueba la ruta IPv4 de Kodi y abre Proton VPN en Android."""
-from array import array
 import re
 import socket
 import struct
@@ -24,43 +23,22 @@ def _origen(destino):
         return enlace.getsockname()[0]
 
 
-def _interfaces_ipv4(fd, ioctl):
-    # SIOCGIFCONF devuelve los nombres junto a sus direcciones IPv4 sin pedir RTM_GETLINK.
-    buffer = array("B", [0]) * 4096
-    peticion = struct.pack("@iP", len(buffer), buffer.buffer_info()[0])
-    respuesta = ioctl(fd, 0x8912, peticion)
-    largo = min(struct.unpack_from("@i", respuesta)[0], len(buffer))
-    paso = 40 if struct.calcsize("P") == 8 else 32
-    return [
-        (buffer[i:i + 16].tobytes().partition(b"\0")[0].decode("ascii", "ignore"),
-         socket.inet_ntoa(buffer[i + 20:i + 24].tobytes()))
-        for i in range(0, largo - paso + 1, paso)
-    ]
-
-
 def _interfaces():
     import fcntl
 
+    # Sondea los nombres habituales aunque Android devuelva una lista de interfaces parcial.
+    nombres = {f"{prefijo}{i}" for prefijo in ("tun", "wg", "ppp", "tap", "wlan", "eth") for i in range(4)}
+    try:
+        nombres.update(nombre for _, nombre in socket.if_nameindex())
+    except (OSError, AttributeError):
+        pass
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as consulta:
-        fd = consulta.fileno()
-        try:
-            interfaces = _interfaces_ipv4(fd, fcntl.ioctl)
-        except OSError:
-            interfaces = []
-        presentes = {nombre for nombre, _ in interfaces}
-        # Android puede devolver una lista parcial de interfaces. Prueba también los nombres habituales.
-        nombres = {f"{prefijo}{i}" for prefijo in ("tun", "wg", "ppp", "tap", "wlan", "eth") for i in range(4)}
-        try:
-            nombres.update(nombre for _, nombre in socket.if_nameindex())
-        except (OSError, AttributeError):
-            pass
-        for nombre in nombres - presentes:
+        for nombre in nombres:
             try:
-                datos = fcntl.ioctl(fd, 0x8915, struct.pack("256s", nombre.encode()))
+                datos = fcntl.ioctl(consulta.fileno(), 0x8915, struct.pack("256s", nombre.encode()))
             except OSError:
                 continue
-            interfaces.append((nombre, socket.inet_ntoa(datos[20:24])))
-        return [(nombre.partition(":")[0], ip) for nombre, ip in interfaces]
+            yield nombre.partition(":")[0], socket.inet_ntoa(datos[20:24])
 
 
 def estado():
