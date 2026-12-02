@@ -4,6 +4,7 @@ Uso:  python tools/construir_repo.py https://USUARIO.github.io/palantix/
 
 Qué genera (lo mismo que usan los repositorios de addons conocidos):
   docs/index.html                           <- lo que ve Kodi al navegar la «fuente»
+  docs/plugin.video.palantix-X.Y.Z.zip       <- acceso directo al ZIP actual en la raíz
   docs/repository.palantix-1.0.0.zip        <- el zip que se instala a mano la primera vez
   docs/addons.xml + addons.xml.md5          <- el índice que Kodi consulta para instalar y ACTUALIZAR
   docs/plugin.video.palantix/plugin.video.palantix-X.Y.Z.zip (+ icon.png, fanart.jpg)
@@ -91,6 +92,9 @@ def crear_addon_repositorio(url_base):
 def indice(carpeta, titulo):
     """index.html con un enlace por fichero/carpeta: es lo que Kodi lee al navegar una fuente web."""
     entradas = sorted(e for e in os.listdir(carpeta) if not e.startswith(".") and e != "index.html")
+    if os.path.basename(carpeta) == "plugin.video.palantix":
+        actual = "plugin.video.palantix-%s.zip" % version(ADDON)[0]
+        entradas = [e for e in entradas if not e.endswith(".zip") or e == actual]
     enlaces = "\n".join('<a href="%s%s">%s%s</a><br>' % (
         html.escape(e), "/" if os.path.isdir(os.path.join(carpeta, e)) else "", html.escape(e),
         "/" if os.path.isdir(os.path.join(carpeta, e)) else "") for e in entradas)
@@ -122,7 +126,10 @@ def main():
     bloques = []
     for c in carpetas:
         addon_id = os.path.basename(c)
-        print("Empaquetado:", comprimir(c, os.path.join(SALIDA, addon_id)))
+        ruta = comprimir(c, os.path.join(SALIDA, addon_id))
+        print("Empaquetado:", ruta)
+        if c == ADDON:
+            shutil.copyfile(ruta, os.path.join(SALIDA, os.path.basename(ruta)))
         _, xml = version(c)
         bloques.append(re.sub(r"^<\?xml[^>]*\?>\s*", "", xml).strip())
     # el zip del repositorio también en la raíz: es el que se instala a mano la primera vez
