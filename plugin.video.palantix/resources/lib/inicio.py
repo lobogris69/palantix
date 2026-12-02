@@ -12,7 +12,6 @@ from urllib.parse import parse_qsl
 from . import avisos_fuentes, explorar, menu_visual, novedades, progreso, seguimiento
 from .tmdb import TMDB
 from .explorar import GEN_DESTACADOS
-from .providers.cine_libre import TITULO as TITULO_CINE_LIBRE
 
 FILAS = [
     (101, "Continuar viendo"),
@@ -295,33 +294,22 @@ def datos_filas(perfil, t, url, favoritas=(), filtrar_peliculas=lambda pelis: pe
     return filas
 
 
-def menu(url, con_trakt=False, con_radio=True):
-    m = [("Inicio", "", "pestana", "inicio"),
-         ("Hoy para ti", "DefaultInProgressShows.png", "carpeta", url(accion="hoy_para_ti")),
-         ("Buscar", "DefaultAddonsSearch.png", "carpeta", url(accion="buscar")),
-         ("Películas", "DefaultMovies.png", "pestana", "peliculas"),
-         ("Series", "DefaultTVShows.png", "pestana", "series"),
-         ("Mis series", "DefaultInProgressShows.png", "carpeta", url(accion="seguir", estado="todos")),
-         ("Volver al vídeo", "DefaultVideo.png", "dialogo", url(accion="volver_video")),
-         ("Historial de vistos", "DefaultInProgressShows.png", "carpeta", url(accion="historial_vistos")),
-         ("Mi lista", "DefaultFavourites.png", "carpeta", url(accion="favoritas")),
-         (TITULO_CINE_LIBRE, "DefaultMovies.png", "carpeta", url(accion="cine_libre")),
-         ("TV", "DefaultTVShows.png", "dialogo", url(accion="tv")),
-         ("Deportes", "DefaultTVShows.png", "carpeta", url(accion="deportes")),
-         ("TV internacional", "DefaultTVShows.png", "carpeta", url(accion="tv_internacional")),
-         ("Mis listas", "DefaultPlaylist.png", "carpeta", url(accion="listas"))]
-    if con_radio:
-        m.insert(-1, ("Radio", "DefaultMusicSongs.png", "carpeta", url(accion="radio_tdt")))
-    if con_trakt:
-        m.append(("Trakt", "DefaultAddonService.png", "carpeta", url(accion="trakt")))
-    m += [("Ajustes", "DefaultAddonService.png", "ajustes", ""),
-          ("Actualizar", "DefaultAddonsUpdates.png", "carpeta", url(accion="actualizar")),
-          ("Menú clásico", "DefaultFolder.png", "carpeta", url(accion="clasico")),
-          ("Salir", "DefaultFolderBack.png", "salir", "")]
-    return m
+def menu(url, con_video=False):
+    principal = [
+        ("Inicio", "", "pestana", "inicio"),
+        ("Buscar", "DefaultAddonsSearch.png", "carpeta", url(accion="buscar")),
+        ("Películas", "DefaultMovies.png", "pestana", "peliculas"),
+        ("Series", "DefaultTVShows.png", "pestana", "series"),
+        ("Mi espacio", "DefaultFavourites.png", "carpeta", url(accion="mi_espacio")),
+        ("TV y deportes", "DefaultTVShows.png", "carpeta", url(accion="tv_y_deportes")),
+        ("Más", "DefaultAddonService.png", "carpeta", url(accion="mas")),
+    ]
+    if con_video:
+        principal.insert(1, ("Volver al vídeo", "DefaultVideo.png", "dialogo", url(accion="volver_video")))
+    return principal
 
 
-def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
+def abrir(addon, perfil, t, url, favoritas=(), log=print,
           filtrar_peliculas=lambda pelis: pelis, cargar_exploracion=None, cargar_directorio=None,
           refrescar_seguimiento=None, elegir_seguimiento=None):
     import xbmc
@@ -339,7 +327,7 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
         tag.setPlot(e.get("plot", ""))
         if e.get("resume"):
             tag.setResumePoint(float(e["resume"][0]), float(e["resume"][1]))
-        for k in ("info", "destacado", "nuevo", "seguida", "visto", "a_medias", "tipo", "url", "activa"):
+        for k in ("info", "destacado", "nuevo", "seguida", "visto", "a_medias", "tipo", "url", "activa", "opcion_menu"):
             item.setProperty(k, e.get(k, ""))
         if e.get("contexto"):
             item.setProperty("contexto", json.dumps(e["contexto"]))
@@ -352,31 +340,51 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
             self.setProperty("version", addon.getAddonInfo("version"))
             self.setProperty("fondo_palantix", addon.getAddonInfo("fanart"))
             if getattr(self, "_listo", False):
+                self.actualizar_menu()
                 self.actualizar_progreso()
                 return
             self._listo = True
             for fid, titulo in FILAS:
                 self.setProperty("fila%d" % fid, titulo)
-            m = self.getControl(200)
-            for nombre, icono, tipo, destino in menu(url, con_trakt, addon.getSetting("tdtchannels_activo") != "false"):
+            self.actualizar_menu()
+            self.cargar("inicio")
+
+        def actualizar_menu(self):
+            con_video = xbmc.getCondVisibility("Player.HasVideo")
+            if getattr(self, "_menu_con_video", None) == con_video:
+                return
+            lateral = self.getControl(200)
+            elegido = lateral.getSelectedItem()
+            destino = elegido.getProperty("url") if elegido else "inicio"
+            lateral.reset()
+            self._menu_con_video = con_video
+            indice = 0
+            for i, (nombre, icono, tipo, ruta) in enumerate(menu(url, con_video)):
                 it = xbmcgui.ListItem(nombre)
                 it.setArt({"icon": icono or logo})
                 it.setProperty("tipo", tipo)
-                it.setProperty("url", destino)
-                m.addItem(it)
-            self.cargar("inicio")
+                it.setProperty("url", ruta)
+                lateral.addItem(it)
+                if ruta == destino:
+                    indice = i
+            lateral.selectItem(indice)
+            self.resaltar_menu()
+
+        def resaltar_menu(self):
+            lateral = self.getControl(200)
+            destino = getattr(self, "destino_lateral", None) or getattr(self, "pestana", "inicio")
+            for i in range(lateral.size()):
+                opcion = lateral.getListItem(i)
+                opcion.setProperty("activa", "1" if opcion.getProperty("url") == destino else "")
 
         def cargar(self, pestana):
             """Rellena las filas con la pestaña pedida (Inicio, Películas o Series) sin salir de la pantalla."""
             self.pestana = pestana
+            self.destino_lateral = None
             self.exploracion = self.directorio = None
             self.niveles = []
             self.setProperty("pestana", NOMBRE_PESTANA[pestana])
-            menu_lateral = self.getControl(200)
-            for i in range(menu_lateral.size()):
-                opcion = menu_lateral.getListItem(i)
-                activa = opcion.getProperty("tipo") == "pestana" and opcion.getProperty("url") == pestana
-                opcion.setProperty("activa", "1" if activa else "")
+            self.resaltar_menu()
             self.setProperty("estado", "Cargando...")
             self.revision_seguimiento = seguimiento.revision_archivo(perfil)
             try:
@@ -675,6 +683,7 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
                 self.actualizar_progreso()
                 return self.contexto()
             if codigo in (1, 2, 3, 4):
+                self.actualizar_menu()
                 self.actualizar_progreso()
             if self.exploracion and not self.directorio and codigo in (5, 6):
                 pagina = self.pagina_actual + (1 if codigo == 6 else -1)
@@ -730,9 +739,21 @@ def abrir(addon, perfil, t, url, favoritas=(), con_trakt=False, log=print,
                     return
                 elif tipo == "dialogo" or accion in menu_visual.DIALOGOS:
                     xbmc.executebuiltin("RunPlugin(%s)" % destino)
-                elif (not cargar_directorio or accion not in menu_visual.TITULOS
-                      or not self.abrir_directorio(destino, item.getLabel())):
+                elif cargar_directorio and accion in menu_visual.TITULOS:
+                    if control_id == 200 and accion in menu_visual.SECCIONES:
+                        self.destino_lateral = destino
+                        self.resaltar_menu()
+                        self.reemplazar_seccion(destino, item.getLabel())
+                    elif not self.abrir_directorio(destino, item.getLabel()):
+                        xbmc.executebuiltin("ActivateWindow(Videos,%s,return)" % destino)
+                else:
                     xbmc.executebuiltin("ActivateWindow(Videos,%s,return)" % destino)
+
+        def reemplazar_seccion(self, destino, titulo):
+            self.directorio = self.exploracion = None
+            self.niveles = []
+            if not self.abrir_directorio(destino, titulo):
+                self.cargar(self.pestana)
 
         def reproducir(self, destino):
             datos = menu_visual.parametros(destino)

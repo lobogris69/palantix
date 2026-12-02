@@ -512,15 +512,30 @@ comprobar("cine libre: muestra el documental con reproducción directa",
 r = abrir("?accion=listas")
 etiquetas_ = [i[0] for i in r["items"]]
 comprobar("Mis listas: «Añadir», las 3 listas (pasadas desde Ajustes) con su nº de títulos y la ayuda",
-          len(etiquetas_) == 5 and "Añadir una lista" in etiquetas_[0] and "2 títulos" in etiquetas_[1]
+          len(etiquetas_) == 6 and "Abrir Condemor" in etiquetas_ and "Añadir una lista" in etiquetas_[0] and "2 títulos" in etiquetas_[1]
           and "1 título" in etiquetas_[2] and "Qué dirección" in etiquetas_[-1])
 comprobar("Mis listas: las casillas antiguas de Ajustes quedan vacías tras pasarlas", AJUSTES.get("lista_1") == "")
+
+r = abrir("?accion=mi_espacio")
+comprobar("Mi espacio conserva historial, favoritas y listas", {"Historial de vistos", "Favoritas", "Mis listas"} <= {i[0] for i in r["items"]})
+with patch.dict(AJUSTES, {"tdtchannels_activo": "true"}):
+    r = abrir("?accion=tv_y_deportes")
+    comprobar("TV y deportes conserva guía, deportes y radio",
+              {"Guía TV", "Deportes", "TV internacional", "Radio"} <= {i[0] for i in r["items"]})
+r = abrir("?accion=abrir_condemor")
+comprobar("Condemor ausente explica cómo instalarlo", "https://condemor.pages.dev/pecador/" in r["dialogos"][-1][1])
+with patch.object(sys.modules["xbmc"], "getCondVisibility", lambda c: c == "System.AddonIsEnabled(plugin.video.condemor)"):
+    r = abrir("?accion=abrir_condemor")
+    comprobar("Condemor instalado se abre en Kodi", r["builtin"][-1] == "ActivateWindow(Videos,plugin://plugin.video.condemor/,return)")
 
 r = abrir("?accion=listas&n=1")
 comprobar("lista JSON agrupada (Todas + Comedia + Terror)", [i[0] for i in r["items"]] == ["[Todas] (2)", "Comedia (1)", "Terror (1)"])
 
 r = abrir("?accion=listas&n=1&g=Terror")
 comprobar("grupo Terror con Nosferatu y su etiqueta en color", r["items"] and r["items"][0][0] == "Nosferatu (1922)  [COLOR gold][720p][/COLOR]")
+r = abrir("?" + r["items"][0][1].partition("?")[2])
+comprobar("reproducción desde Mis listas usa el enlace del título elegido",
+          r["resuelto"] == (True, "https://ejemplo.invalid/nosferatu.mp4"))
 AJUSTES["mostrar_etiquetas"] = "false"
 r = abrir("?accion=listas&n=1&g=Terror")
 comprobar("etiquetas en títulos se pueden ocultar", r["items"][0][0] == "Nosferatu (1922)")

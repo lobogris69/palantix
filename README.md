@@ -144,6 +144,17 @@ A partir de ahí las versiones nuevas llegan solas.
 
 **Otros**: favoritas, tráiler (con el addon de YouTube), Internet Archive (cine de dominio público).
 
+## Menú visual y listas propias
+
+- **Mi espacio** agrupa el seguimiento de series, las favoritas, el historial y
+  **Mis listas**. **TV y deportes** reúne la guía, los deportes, la TV internacional
+  y la radio si está habilitada. **Más** incluye Ajustes, Actualizar y el menú clásico.
+- En **Mi espacio → Mis listas → Abrir Condemor** se abre el complemento de Kodi
+  si está instalado y activo desde su [repositorio](https://condemor.pages.dev/pecador/).
+- Las listas remotas se abren con la última copia guardada. Si ha caducado,
+  Palantix pide los cambios en segundo plano y conserva la copia si hay un fallo.
+  **Recargar ahora** comprueba los cambios de forma inmediata.
+
 ## Fuentes de Stremio en Kodi
 
 En **Palantix → Ajustes → Fuentes**, activa **Buscar fuentes en complementos de

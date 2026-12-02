@@ -229,10 +229,12 @@ LOGO = ADDON.getAddonInfo("icon")
 FONDO = ADDON.getAddonInfo("fanart")
 
 
-def carpeta(etiqueta, destino, icono="DefaultFolder.png"):
+def carpeta(etiqueta, destino, icono="DefaultFolder.png", opcion_menu=False):
     """Entrada de menú: icono pequeño de la lista, y el logo y el fondo de Palantix en grande."""
     li = xbmcgui.ListItem(etiqueta)
     li.setArt({"icon": icono, "thumb": LOGO, "poster": LOGO, "fanart": FONDO})
+    if opcion_menu:
+        li.setProperty("opcion_menu", "1")
     xbmcplugin.addDirectoryItem(HANDLE, destino, li, isFolder=True)
 
 
@@ -555,7 +557,7 @@ def ficha_serie(s):
     return destino, li, True
 
 
-def ficha_lista(it):
+def ficha_lista(it, origen=None):
     """Elemento de una lista propia: se reproduce directamente con su URL."""
     if it["tipo"] == "episodio":
         etiqueta = "%s %dx%02d" % (it["titulo"], it["temporada"], it["episodio"])
@@ -581,7 +583,9 @@ def ficha_lista(it):
     if it["anio"]:
         tag.setYear(it["anio"])
     li.setProperty("IsPlayable", "true")
-    return url(accion="reproducir_directo", u=it["url"]), li, False
+    destino = (url(accion="lista_reproducir", lista=origen, clave=clave_titulo_lista(it), u=it["url"])
+               if origen else url(accion="reproducir_directo", u=it["url"]))
+    return destino, li, False
 
 
 CATALOGOS_ORDENABLES = {"tendencias", "populares", "en_cines", "mejor_valoradas", "novedades_streaming",
@@ -672,6 +676,48 @@ def menu():
     carpeta("Actualizar Palantix  " + color("(versión %s)" % ADDON.getAddonInfo("version"), GRIS),
             url(accion="actualizar"), "DefaultAddonsUpdates.png")
     xbmcplugin.endOfDirectory(HANDLE)
+
+
+def menu_mi_espacio():
+    opciones = [
+        ("Hoy para ti", "hoy_para_ti", "DefaultMovies.png"),
+        ("Continuar viendo", "a_medias", "DefaultVideo.png"),
+        ("Mis series", "seguir", "DefaultInProgressShows.png"),
+        ("Favoritas", "favoritas", "DefaultFavourites.png"),
+        ("Historial de vistos", "historial_vistos", "DefaultRecentlyAddedMovies.png"),
+        ("Mis listas", "listas", "DefaultPlaylist.png"),
+    ]
+    if servicio_por_id("trakt").encendido():
+        opciones.append(("Trakt", "trakt", "DefaultAddonService.png"))
+    for titulo, accion, icono in opciones:
+        destino = url(accion=accion, estado="todos") if accion == "seguir" else url(accion=accion)
+        carpeta(titulo, destino, icono, opcion_menu=True)
+    fin_listado()
+
+
+def menu_tv_y_deportes():
+    opciones = [
+        ("Guía TV", "tv", "DefaultTVShows.png"),
+        ("Deportes", "deportes", "DefaultVideo.png"),
+        ("TV internacional", "tv_internacional", "DefaultVideo.png"),
+    ]
+    if tdtchannels_activo():
+        opciones.append(("Radio", "radio_tdt", "DefaultMusicSongs.png"))
+    for titulo, accion, icono in opciones:
+        carpeta(titulo, url(accion=accion), icono, opcion_menu=True)
+    fin_listado()
+
+
+def menu_mas():
+    for titulo, accion, icono in (
+        ("Ajustes", "ajustes", "DefaultAddonService.png"),
+        ("Actualizar", "actualizar", "DefaultAddonsUpdates.png"),
+        ("Cine libre", "cine_libre", "DefaultMovies.png"),
+        ("Menú clásico", "clasico", "DefaultFolder.png"),
+        ("Salir", "salir_palantix", "DefaultFolderBack.png"),
+    ):
+        carpeta(titulo, url(accion=accion), icono, opcion_menu=True)
+    fin_listado()
 
 
 def hoy_para_ti():
@@ -1896,6 +1942,74 @@ def reproducir_deporte():
     xbmcplugin.setResolvedUrl(HANDLE, bool(ruta), xbmcgui.ListItem(path=ruta))
 
 
+CONDEMOR = "plugin.video.condemor"
+
+
+def abrir_condemor():
+    if xbmc.getCondVisibility("System.AddonIsEnabled(%s)" % CONDEMOR):
+        return abrir_ventana_kodi("Videos,plugin://%s/,return" % CONDEMOR)
+    xbmcgui.Dialog().ok("Condemor", "Instala el complemento de vídeo Condemor desde su repositorio en Kodi y actívalo.\n\n"
+                                    "Fuente del repositorio\nhttps://condemor.pages.dev/pecador/")
+
+
+def solicitar_actualizacion_lista(n, origen):
+    clave = sha256(origen.encode()).hexdigest()
+    ventana = xbmcgui.Window(10000)
+    propiedad = "palantix.lista_revision." + clave
+    ahora = time.time()
+    ultima = float(ventana.getProperty(propiedad) or "0")
+    if 0 <= ahora - ultima < 60:
+        return
+    ventana.setProperty(propiedad, str(ahora))
+    xbmc.executebuiltin("RunPlugin(%s)" % url(accion="lista_actualizar_cache", n=n, clave=clave))
+
+
+def cargar_lista_usuario(n, origen, solo_cache=False):
+    return listas.cargar(origen, CACHE, ttl_listas(), solo_cache=solo_cache,
+                         al_caducar=lambda: solicitar_actualizacion_lista(n, origen))
+
+
+def origen_lista(n):
+    if n < 1:
+        raise IndexError("Lista no disponible")
+    return origenes_listas()[n - 1]
+
+
+def actualizar_cache_lista():
+    try:
+        origen = origen_lista(int(PARAMS["n"]))
+        if sha256(origen.encode()).hexdigest() == PARAMS.get("clave"):
+            listas.cargar(origen, CACHE, ttl_listas())
+    except (OSError, ValueError, IndexError, KeyError, TypeError, AttributeError):
+        log("No se pudo actualizar la copia de una lista")
+
+
+def clave_titulo_lista(item):
+    campos = ("titulo", "anio", "temporada", "episodio", "idioma", "calidad", "grupo")
+    return sha256(json.dumps([item[k] for k in campos]).encode()).hexdigest()
+
+
+def reproducir_lista():
+    ruta = ""
+    try:
+        clave_lista = PARAMS["lista"]
+        origen = next((o for o in origenes_listas() if sha256(o.encode()).hexdigest() == clave_lista), "")
+        if not origen:
+            raise ValueError("Lista no disponible")
+        items = listas.cargar(origen, CACHE, ttl_listas())
+        candidatos = {it["url"] for it in items if clave_titulo_lista(it) == PARAMS["clave"]}
+        anterior = PARAMS.get("u")
+        if anterior in candidatos:
+            ruta = resolver(anterior)
+        elif len(candidatos) == 1:
+            ruta = resolver(candidatos.pop())
+        else:
+            aviso("El enlace de este título ha cambiado. Vuelve a abrir la lista.")
+    except (OSError, ValueError, IndexError, KeyError, TypeError, AttributeError):
+        aviso("No se pudo leer la lista para reproducir el título")
+    xbmcplugin.setResolvedUrl(HANDLE, bool(ruta), xbmcgui.ListItem(path=ruta or ""))
+
+
 def mis_listas():
     """Nivel 1: las listas configuradas. Nivel 2: sus grupos. Nivel 3: las películas y capítulos."""
     n = PARAMS.get("n")
@@ -1903,8 +2017,8 @@ def mis_listas():
         carpeta("[B]➕  Añadir una lista[/B]", url(accion="lista_nueva"), "DefaultAddSource.png")
         for i, l in enumerate(mis_listas_guardadas(), 1):
             try:
-                total = len(listas.cargar(l["origen"], CACHE, ttl_listas()))
-                cola = color("%d título%s" % (total, "" if total == 1 else "s"), AZUL)
+                total = len(cargar_lista_usuario(i, l["origen"], solo_cache=True))
+                cola = color("%d título%s" % (total, "" if total == 1 else "s"), AZUL) if total else ""
             except Exception:
                 cola = color("no se puede leer", "red")
             li = xbmcgui.ListItem("%s   %s" % (l["nombre"], cola))
@@ -1915,11 +2029,13 @@ def mis_listas():
                 ("Recargar ahora", "RunPlugin(%s)" % url(accion="lista_recargar", i=i - 1)),
                 ("Quitar esta lista", "RunPlugin(%s)" % url(accion="lista_quitar", i=i - 1))])
             xbmcplugin.addDirectoryItem(HANDLE, url(accion="listas", n=i), li, True)
+        carpeta("Abrir Condemor", url(accion="abrir_condemor"), "DefaultAddonVideo.png", opcion_menu=True)
         carpeta("ⓘ  Qué dirección puedo poner", url(accion="lista_ayuda"), "DefaultIconInfo.png")
         return xbmcplugin.endOfDirectory(HANDLE, cacheToDisc=False)
 
     try:
-        items = listas.cargar(origenes_listas()[int(n) - 1], CACHE, ttl_listas())
+        origen = origen_lista(int(n))
+        items = cargar_lista_usuario(n, origen)
     except Exception as e:
         log("Lista %s: %s" % (n, e))
         aviso("No se pudo leer la lista %s" % n)
@@ -1936,7 +2052,8 @@ def mis_listas():
     elegidos = [it for it in items if not grupo or it["grupo"] == grupo]
     elegidos.sort(key=lambda it: (it["titulo"].lower(), it["temporada"], it["episodio"]))
     xbmcplugin.setContent(HANDLE, "movies")
-    fichas = [ficha_lista(it) for it in elegidos]
+    clave_lista = sha256(origen.encode()).hexdigest()
+    fichas = [ficha_lista(it, clave_lista) for it in elegidos]
     xbmcplugin.addDirectoryItems(HANDLE, fichas, len(fichas))
     xbmcplugin.addSortMethod(HANDLE, xbmcplugin.SORT_METHOD_UNSORTED)
     xbmcplugin.addSortMethod(HANDLE, xbmcplugin.SORT_METHOD_VIDEO_YEAR)
@@ -1950,7 +2067,7 @@ def lista_nueva():
     barra = xbmcgui.DialogProgress()
     barra.create("Palantix", "Comprobando la lista...")
     try:
-        texto = listas.descargar(origen)
+        texto = listas.descargar(origen, CACHE, forzar=True, validar=listas.parsear)
         items = listas.parsear(texto)
     except Exception as e:
         barra.close()
@@ -1983,12 +2100,13 @@ def lista_renombrar():
 
 
 def lista_recargar():
-    import hashlib
-    origen = mis_listas_guardadas()[int(PARAMS["i"])]["origen"]
-    ruta = os.path.join(CACHE, "lista_%s.txt" % hashlib.md5(origen.encode()).hexdigest())
-    if os.path.exists(ruta):
-        os.remove(ruta)
-    aviso("Lista recargada")
+    try:
+        origen = origen_lista(int(PARAMS["i"]) + 1)
+        listas.cargar(origen, CACHE, forzar=True)
+    except (OSError, ValueError, IndexError, KeyError, TypeError, AttributeError):
+        aviso("No se pudo actualizar la lista. Se conserva la última copia.")
+        return
+    aviso("Lista actualizada")
     refrescar_contenedor()
 
 
@@ -2650,6 +2768,11 @@ def reproducir_directo():
 
 # ---------------------------------------------------------------- enrutador
 SIN_TMDB = {
+    "mi_espacio": menu_mi_espacio,
+    "tv_y_deportes": menu_tv_y_deportes,
+    "mas": menu_mas,
+    "abrir_condemor": abrir_condemor,
+    "salir_palantix": lambda: abrir_ventana_kodi("Home"),
     "m_peliculas": menu_peliculas,
     "m_series": menu_series,
     "s_novedades": menu_novedades_series,
@@ -2663,6 +2786,8 @@ SIN_TMDB = {
     "fav_poner": lambda: fav_cambiar(True),
     "fav_quitar": lambda: fav_cambiar(False),
     "listas": mis_listas,
+    "lista_actualizar_cache": actualizar_cache_lista,
+    "lista_reproducir": reproducir_lista,
     "cine_libre": catalogo_cine_libre,
     "tv": guia_cuadricula_palantix,
     "tv_internacional": tv_internacional,
@@ -2812,6 +2937,7 @@ def cargar_menu_visual(t, destino, mutacion=False):
         return None
     antes = PARAMS, xbmcplugin, xbmcgui
     directorio = menu_visual.Directorio(xbmcplugin)
+    directorio.destino = destino
     PARAMS, xbmcplugin, xbmcgui = datos, directorio, menu_visual.GUI(xbmcgui)
     _CACHE.clear()
     try:
@@ -2836,11 +2962,7 @@ def abrir_inicio():
     xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
     t = api(obligatoria=True)
     try:
-        tk = trakt.Trakt(AJ, log=log).encendido()
-    except Exception:
-        tk = False
-    try:
-        inicio.abrir(ADDON, PERFIL, t, url, favoritas=leer_favoritas(), con_trakt=tk, log=log,
+        inicio.abrir(ADDON, PERFIL, t, url, favoritas=leer_favoritas(), log=log,
                      filtrar_peliculas=peliculas_disponibles,
                      cargar_exploracion=lambda parametros, pagina: resultados_explorar(t, pagina, parametros),
                      cargar_directorio=lambda destino, mutacion=False: cargar_menu_visual(t, destino, mutacion),
