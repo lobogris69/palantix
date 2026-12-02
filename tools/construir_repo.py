@@ -118,7 +118,7 @@ def main():
     for f in conservar:
         with open(os.path.join(previos, f), "wb") as z:
             z.write(viejos[f])
-    carpetas = [ADDON, crear_addon_repositorio(sys.argv[1])]
+    carpetas = [ADDON, crear_addon_repositorio(sys.argv[1]), os.path.join(RAIZ, "repository.palantix.condemor")]
     bloques = []
     for c in carpetas:
         addon_id = os.path.basename(c)
