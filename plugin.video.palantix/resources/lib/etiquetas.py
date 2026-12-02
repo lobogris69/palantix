@@ -4,14 +4,21 @@ Etiquetas de idioma: CAST (castellano), LAT (latino), VOSE (versión original su
 VO (versión original), DUAL / MULTI (varias pistas de audio).
 """
 import re
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 
-_LAT = re.compile(r"latino|\blatin\b|\blat\b|latam|hispanoamerica", re.I)
-_CAST = re.compile(r"castellano|\bcast\b|\besp\b|\bspa\b|espa[ñn]ol|spanish|\(es\)|\[es\]", re.I)
-_CAST_EXPLICITO = re.compile(r"castellano|\bcast\b|\bes[-_]es\b", re.I)
+AUDIO_ES = frozenset(("CAST", "LAT"))
+_VARIANTES_LAT = r"419|ar|bo|cl|co|cr|cu|do|ec|gt|hn|mx|ni|pa|pe|pr|py|sv|uy|ve"
+_LAT = re.compile(r"\b(?:latino(?:am[eé]ric(?:a|ano))?|latam|lat|hispanoam[eé]rica|latin america(?:n)?|es[-_](?:"
+                  + _VARIANTES_LAT + r"))\b|🇲🇽|🇦🇷|🇨🇴|🇨🇱|🇵🇪|🇻🇪|🇺🇾|🇪🇨|🇩🇴|🇵🇷", re.I)
+_CAST_EXPLICITO = re.compile(r"\b(?:castellano|castilian|cast|es[-_]es|espa[ñn]ol de españa|spanish spain)\b|🇪🇸", re.I)
+_CAST = re.compile(r"\b(?:esp|spa|espa[ñn]ol|spanish)\b|[\[(]es[\])]", re.I)
+_ES_SOLO = re.compile(r"(?:🌐\s*|(?:audio|language|idioma)\s*:\s*)?es", re.I)
+_SUBS = re.compile(r"\b(?:sub|subs|subtitulos?|subtítulos?|subtitles?|captions?)\b|💬|📝", re.I)
+_SIN_ES = re.compile(r"\b(?:sin|no|without) (?:audio )?(?:en )?(?:castellano|latino|espa[ñn]ol|spanish)\b", re.I)
+_SEPARADORES_AUDIO = re.compile(r"[\n\r·,+|/;]")
 _VOSE = re.compile(r"\bvose\b|\bvos\b|subtitulad|\bsubs?[ ._-]?esp", re.I)
 _DUAL = re.compile(r"\bdual\b", re.I)
-_MULTI = re.compile(r"\bmulti\b", re.I)
+_MULTI = re.compile(r"\bmulti(?:audio|lenguaje|lingual)?\b", re.I)
 _VO = re.compile(r"\bvo\b|\benglish\b|\beng\b", re.I)
 _NOMBRES_IDIOMA = {"LAT": "Latino", "CAST": "Castellano", "VOSE": "VOSE",
                    "VO": "Versión original", "DUAL": "Audio dual", "MULTI": "Multiaudio"}
@@ -34,57 +41,76 @@ _EXTRAS = [
 ]
 
 
+def _texto_audio(texto):
+    # Respeta líneas de audio y subtítulos de proveedores como Comet y MediaFusion.
+    partes = []
+    for linea in re.split(r"[\r\n·|]", texto):
+        marca = _SUBS.search(linea)
+        if marca:
+            texto_subs = linea[marca.end():]
+            linea = linea[:marca.start()].strip()
+            # «Spanish subs» en nombres de fichero expresa el idioma del subtítulo.
+            sufijo = not texto_subs.lstrip().startswith(":")
+            for patron in (_CAST, _LAT, _CAST_EXPLICITO) if sufijo else ():
+                termina = list(patron.finditer(linea))
+                if termina and termina[-1].end() == len(linea):
+                    linea = linea[:termina[-1].start()]
+        partes.append(_SIN_ES.sub(" ", linea))
+    return "\n".join(partes)
+
+
+def _archivo_url(url):
+    try:
+        partes = urlsplit(url)
+    except ValueError:
+        return ""
+    if partes.scheme == "magnet":
+        return parse_qs(partes.query).get("dn", [""])[0]
+    return partes.path.rsplit("/", 1)[-1]
+
+
 def analizar(*textos):
-    """Devuelve {'idiomas': [...], 'calidad': '1080p', 'extras': [...]} a partir de los textos dados."""
-    t = " ".join(unquote(x or "") for x in textos)
+    """Devuelve los idiomas anunciados, la calidad y las etiquetas de una fuente."""
+    t = " · ".join(unquote(x or "") for x in textos)
+    t = re.sub(r"\bes_(?=[a-z]{2}\b|419\b)", "es-", t, flags=re.I)
     t = re.sub(r"[._]", " ", t)
+    audio = re.sub(r"\bcastellano latino\b", "latino", _texto_audio(t), flags=re.I)
+    partes = _SEPARADORES_AUDIO.split(audio)
     idiomas = []
-    if _LAT.search(t):
+    if _LAT.search(audio):
         idiomas.append("LAT")
-    # «Spanish»/«Español» sin más suele ser castellano; si ya pone latino, no lo duplicamos
-    castellano = _CAST_EXPLICITO.search(t)
-    if castellano or (_CAST.search(_LAT.sub(" ", t)) and not idiomas):
+    if _CAST_EXPLICITO.search(audio) or any(
+            (_CAST.search(p) or _ES_SOLO.fullmatch(p.strip())) and not _LAT.search(p) for p in partes):
         idiomas.append("CAST")
     for etiqueta, rx in (("VOSE", _VOSE), ("DUAL", _DUAL), ("MULTI", _MULTI), ("VO", _VO)):
-        if rx.search(t):
+        if rx.search(t if etiqueta == "VOSE" else audio):
             idiomas.append(etiqueta)
     calidad = next((c for c, rx in _CALIDAD if rx.search(t)), "")
     extras = [e for e, rx in _EXTRAS if rx.search(t)]
     return {"idiomas": idiomas, "calidad": calidad, "extras": extras}
 
 
-def _nota_idioma(idiomas, preferido):
-    if not preferido:
-        return 2
-    if preferido in idiomas:
-        return 3
-    if preferido in ("CAST", "LAT") and ({"DUAL", "MULTI"} & set(idiomas)):
-        return 2  # probablemente trae la pista en español
-    if not idiomas:
-        return 1  # no se sabe
-    return 0      # otro idioma
+def en_espanol(analisis):
+    return not AUDIO_ES.isdisjoint(analisis["idiomas"])
 
 
 def ordenar(fuentes, idioma="", calidad_max="4K", solo_idioma=False,
             prioridad_idiomas=(), calidad_primero=False):
-    """Devuelve [(fuente, analisis)] de mejor a peor. Las CAM van siempre al final."""
+    """Ordena todas las fuentes por audio anunciado y calidad."""
     tope = _RANGO.get(calidad_max, 4)
+    prioridades_idioma = prioridad_idiomas or ((idioma,) if idioma else ())
+    español_primero = idioma in AUDIO_ES
     salida = []
     for f in fuentes:
-        a = analizar(getattr(f, "idioma", ""), f.etiqueta, f.calidad, f.url.rsplit("/", 1)[-1])
-        nota_idioma = _nota_idioma(a["idiomas"], idioma)
-        if solo_idioma and idioma and nota_idioma == 0:
+        a = analizar(f.idioma, f.etiqueta, f.calidad, _archivo_url(f.url))
+        if solo_idioma and idioma and idioma not in a["idiomas"]:
             continue
-        if prioridad_idiomas:
-            nota_idioma = max(
-                (len(prioridad_idiomas) + 2 - n for n, codigo in enumerate(prioridad_idiomas)
-                 if codigo in a["idiomas"]),
-                default=2 if nota_idioma == 2 else int(bool(a["idiomas"])),
-            )
+        nota_idioma = next((len(prioridades_idioma) - n for n, codigo in enumerate(prioridades_idioma)
+                           if codigo in a["idiomas"]), 0)
         rango = _RANGO.get(a["calidad"], 0 if calidad_primero else 2)
         calidad = (rango <= tope, rango)
         prioridades = (*calidad, nota_idioma) if calidad_primero else (nota_idioma, *calidad)
-        clave = ("CAM" not in a["extras"], *prioridades,
+        clave = (español_primero and en_espanol(a), "CAM" not in a["extras"], *prioridades,
                  "HDR" in a["extras"] or "DV" in a["extras"])
         salida.append((clave, f, a))
     salida.sort(key=lambda x: x[0], reverse=True)
@@ -101,7 +127,7 @@ def texto_etiquetas(a):
 
 def resumen_fuente(fuente, analisis):
     """Datos breves para la primera línea del selector de Kodi."""
-    texto = unquote(" ".join((fuente.idioma, fuente.etiqueta, fuente.url.rsplit("/", 1)[-1])))
+    texto = _texto_audio(unquote(" · ".join((fuente.idioma, fuente.etiqueta, _archivo_url(fuente.url)))))
     idiomas = ["Español" if i == "CAST" and not _CAST_EXPLICITO.search(texto) else _NOMBRES_IDIOMA[i]
                for i in analisis["idiomas"]]
     tamano = _TAMANO.search(fuente.etiqueta)

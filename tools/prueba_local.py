@@ -780,6 +780,23 @@ with patch.dict(AJUSTES, {"prov_stremio": "true", "stremio_1": "https://lento.in
                       and len(r["selector"][1]) == 2 and "Resultados parciales" not in r["selector"][0])
     finally:
         terminar_fuente.set()
+    terminar_fuente = Event()
+    datos_rapidos = fuente_rapida
+    fuente_rapida = fuente_rapida.replace(b"1080p", b"4K").replace(b"Castellano", b"Multi")
+    datos_lentos = fuente_lenta
+    fuente_lenta = fuente_lenta.replace(b"4K", b"720p")
+    try:
+        with patch.dict(AJUSTES, {"orden_fuentes": "1"}), \
+                patch.dict(REGISTRO, {"fuentes_anticipadas": lambda: 0, "select": 0}):
+            r = abrir(EP)
+            comprobar("capítulo: espera al proveedor en español y lo pone primero aunque Multi llegue antes en 4K",
+                      r["resuelto"] == (True, "https://ejemplo.invalid/lenta.mp4")
+                      and "Resultados parciales" not in r["selector"][0]
+                      and r["selector"][1][0].label == "Castellano · 720p · MP4")
+    finally:
+        terminar_fuente.set()
+        fuente_rapida, fuente_lenta = datos_rapidos, datos_lentos
+
 with patch.dict(AJUSTES, {"stremio_9": "https://privado.invalid/configuracion/manifest.json"}), \
         patch("urllib.request.build_opener",
               return_value=types.SimpleNamespace(open=lambda req, **_: BytesIO(manifiesto_prueba))):
@@ -851,6 +868,23 @@ fuente_stream = Stremio._fuente({
 }, "Proveedor de prueba")
 comprobar("idioma y tamaño de Stremio se extraen aunque estén al final de la descripción",
           et.resumen_fuente(fuente_stream, et.analizar(fuente_stream.etiqueta)) == "Español · 4K · MKV · 19.33 GB")
+pruebas_idioma = (
+    ({"description": "MULTI 4K\nAudio: English, French\nSubtitles: Spanish, German"}, False),
+    ({"title": "Multi 4K Spanish Subs", "url": "https://ejemplo.invalid/video.mkv?language=spanish"}, False),
+    ({"title": "English · No Spanish audio"}, False),
+    ({"description": "Audio: English + 🇪🇸\nSubtitles: French"}, True),
+    ({"description": "Audio: English", "title": "1080p · es_MX"}, True),
+    ({"description": "1080p\nAudio: ES"}, True),
+)
+for datos, anunciado in pruebas_idioma:
+    bruto = {"url": "https://ejemplo.invalid/video.mkv", **datos}
+    fuente = Stremio._fuente(bruto, "Proveedor de prueba")
+    analisis = et.ordenar([fuente], idioma="CAST")[0][1]
+    comprobar("audio anunciado en Stremio: " + repr(datos), et.en_espanol(analisis) == anunciado)
+from resources.lib.audio import pista_preferida  # noqa: E402
+comprobar("audio: si falta la variante favorita, usa la otra pista española antes que el inglés",
+          pista_preferida([{"index": 0, "language": "en"}, {"index": 1, "language": "es-es"}],
+                          ("LAT",), 0) == 1)
 fu = LU([LISTA_SERIES]).buscar(P("Ficción", tmdb_id=100, tipo="episodio", temporada=1, episodio=2))
 orden = [f.url.rsplit("/", 1)[-1] for f, _ in et.ordenar(fu, idioma="CAST")]
 print("   orden CAST:", orden)

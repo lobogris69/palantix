@@ -29,10 +29,13 @@ def _url_http(url, protocolos):
     return None
 
 
-def _texto(valor):
-    if isinstance(valor, str):
-        return " ".join(valor.replace("[", "(").replace("]", ")").split())[:240]
-    return ""
+def _texto(valor, multilinea=False):
+    if not isinstance(valor, str):
+        return ""
+    limpio = valor.replace("[", "(").replace("]", ")")
+    if multilinea:
+        return "\n".join(" ".join(linea.split()) for linea in limpio.splitlines() if linea.strip())[:480]
+    return " ".join(limpio.split())[:240]
 
 
 class PausaPelis(OSError):
@@ -193,8 +196,9 @@ class Stremio(Proveedor):
                 return None
             url = "magnet:?xt=urn:btih:" + hash_bt.lower()
         nombre = _texto(item.get("name"))
-        descripcion = _texto(item.get("description") or item.get("title"))
-        texto = " · ".join(dict.fromkeys(t for t in (nombre, descripcion, archivo) if t))
+        descripcion = _texto(item.get("description"), multilinea=True)
+        titulo = _texto(item.get("title"), multilinea=True)
+        texto = " · ".join(dict.fromkeys(t for t in (nombre, descripcion, titulo, archivo) if t))
         formato = (_FORMATO.search(archivo)
                    or _FORMATO.search(unquote(partes.path) if partes else "")
                    or _FORMATO.search(texto))
