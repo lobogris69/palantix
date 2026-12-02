@@ -25,7 +25,9 @@ def pista_preferida(pistas, prioridad, actual):
     if len(pistas) < 2 or not prioridad or prioridad[0] not in {"LAT", "CAST"}:
         return None
 
-    for preferido in [p for p in prioridad if p in {"LAT", "CAST"}] + ["ES"]:
+    preferencias = [p for p in prioridad if p in {"LAT", "CAST"}]
+    alternativas = [p for p in ("CAST", "LAT") if p not in preferencias]
+    for preferido in preferencias + ["ES"] + alternativas:
         indices = [p["index"] for p in pistas if idioma(p) == preferido]
         if indices:
             return actual if actual in indices else indices[0]

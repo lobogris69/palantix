@@ -2450,7 +2450,7 @@ def elegir_fuentes(ordenadas, titulo, automatico, estado_busqueda=""):
             for fuente, analisis in restantes:
                 resumen = etiquetas.resumen_fuente(fuente, analisis)
                 extras = " ".join(analisis["extras"])
-                detalle = " · ".join(dict.fromkeys(filter(None, (fuente.proveedor, extras, fuente.etiqueta))))
+                detalle = " · ".join(dict.fromkeys(filter(None, (fuente.proveedor, extras, " ".join(fuente.etiqueta.split())))))
                 opciones.append(xbmcgui.ListItem(label=resumen, label2=detalle))
             if estado_busqueda:
                 opciones.append(xbmcgui.ListItem("Ver estado de la búsqueda"))
@@ -2538,7 +2538,7 @@ def elegir_desde_seguimiento(destino):
     return url(**datos), True
 
 
-def buscar_para_reproducir(peli, nombre, ordenar):
+def buscar_para_reproducir(peli, nombre, ordenar, español_primero=False):
     mensaje = "Buscando fuentes para «%s»..." % nombre
 
     def abrir_barra():
@@ -2561,8 +2561,9 @@ def buscar_para_reproducir(peli, nombre, ordenar):
             barra.update(100 * completadas // total, "%s\nProveedores consultados: %d de %d" %
                          (mensaje, completadas, total))
             completadas_anteriores = completadas
-            if disponible_desde is None and not preguntado and completadas < total and ordenar(fuentes):
-                disponible_desde = time.monotonic()
+            if disponible_desde is None and not preguntado and completadas < total:
+                if any(not español_primero or etiquetas.en_espanol(a) for _, a in ordenar(fuentes)):
+                    disponible_desde = time.monotonic()
         if (preguntado or completadas == total or disponible_desde is None
                 or time.monotonic() - disponible_desde < 0.4):
             return True
@@ -2633,7 +2634,7 @@ def reproducir():
         return [(f, a) for f, a in etiquetas.ordenar(fuentes, **pref)
                 if sha256(f.url.encode()).hexdigest()[:16] not in excluidas]
 
-    resultado = buscar_para_reproducir(peli, nombre, ordenar)
+    resultado = buscar_para_reproducir(peli, nombre, ordenar, español_primero=pref["idioma"] in etiquetas.AUDIO_ES)
     if resultado is None:
         return no_reproducir()
     fuentes, proveedores, fallos, sin_enlaces, parcial = resultado
