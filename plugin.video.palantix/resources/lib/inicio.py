@@ -341,6 +341,9 @@ def abrir(addon, perfil, t, url, favoritas=(), log=print,
             self.setProperty("modo_visual", addon.getSetting("modo_visual"))
             self.setProperty("version", addon.getAddonInfo("version"))
             self.setProperty("fondo_palantix", addon.getAddonInfo("fanart"))
+            if xbmc.getCondVisibility("System.Platform.Android"):
+                from . import vpn
+                vpn.publicar(xbmcgui.Window(10000))
             if getattr(self, "_listo", False):
                 self.actualizar_menu()
                 self.actualizar_progreso()

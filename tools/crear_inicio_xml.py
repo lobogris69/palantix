@@ -199,17 +199,17 @@ def fila_compacta(fid):
 
 def semaforo_vpn():
     condicion = "String.IsEqual(ListItem.Property(tipo),vpn)"
-    estados = (("verde", "FF51D782", "Ruta VPN"), ("rojo", "FFFF6970", "Sin VPN"),
+    estados = (("verde", "FF51D782", "Conectada"), ("rojo", "FFFF6970", "Sin VPN"),
                ("ambar", "FFFFC46D", "Sin confirmar"))
     controles = []
     for estado, color, texto in estados:
-        propiedad = f"String.IsEqual(Window(Home).Property(palantix.vpn),{estado})"
+        propiedad = f"String.IsEqual(Window(10000).Property(palantix.vpn),{estado})"
         if estado == "ambar":
-            propiedad = "![String.IsEqual(Window(Home).Property(palantix.vpn),verde) | String.IsEqual(Window(Home).Property(palantix.vpn),rojo)]"
+            propiedad = "![String.IsEqual(Window(10000).Property(palantix.vpn),verde) | String.IsEqual(Window(10000).Property(palantix.vpn),rojo)]"
         controles.append(
             f'<control type="group"><visible>{condicion} + {propiedad}</visible>'
-            f'<control type="image"><left>42</left><top>31</top><width>18</width><height>18</height>'
-            f'<texture colordiffuse="{color}" border="9">pildora.png</texture></control>'
+            f'<control type="image"><left>39</left><top>29</top><width>24</width><height>24</height>'
+            f'<texture colordiffuse="{color}" border="12">pildora.png</texture></control>'
             f'<control type="label"><left>157</left><width>181</width><height>82</height><aligny>center</aligny>'
             f'<align>right</align><font>font13</font><textcolor>{color}</textcolor><label>{texto}</label></control>'
             '</control>'
