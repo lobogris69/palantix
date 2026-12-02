@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="plugin.video.palantix" name="Palantix" version="0.6.55" provider-name="Palantix">
+<addon id="plugin.video.palantix" name="Palantix" version="0.6.56" provider-name="Palantix">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.pyqrcode" optional="true"/>
@@ -36,6 +36,20 @@
             <icon>icon.png</icon>
             <fanart>fanart.jpg</fanart>
         </assets>
+    </extension>
+</addon>
+<addon id="repository.palantix.condemor" name="Fuente Condemor para Palantix" version="1.0.0" provider-name="Palantix">
+    <extension point="xbmc.addon.repository" name="Fuente Condemor para Palantix">
+        <dir>
+            <info compressed="false">https://condemor.pages.dev/addons.xml</info>
+            <checksum>https://condemor.pages.dev/addons.xml.md5</checksum>
+            <datadir zip="true">https://condemor.pages.dev/pecador/</datadir>
+        </dir>
+    </extension>
+    <extension point="xbmc.addon.metadata">
+        <summary lang="es_ES">Acceso opcional al repositorio de Condemor</summary>
+        <description lang="es_ES">Permite a Kodi instalar y actualizar Condemor desde el servidor de su autor.</description>
+        <platform>all</platform>
     </extension>
 </addon>
 </addons>

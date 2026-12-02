@@ -1942,14 +1942,11 @@ def reproducir_deporte():
     xbmcplugin.setResolvedUrl(HANDLE, bool(ruta), xbmcgui.ListItem(path=ruta))
 
 
-CONDEMOR = "plugin.video.condemor"
-
-
 def abrir_condemor():
-    if xbmc.getCondVisibility("System.AddonIsEnabled(%s)" % CONDEMOR):
-        return abrir_ventana_kodi("Videos,plugin://%s/,return" % CONDEMOR)
-    xbmcgui.Dialog().ok("Condemor", "Instala el complemento de vídeo Condemor desde su repositorio en Kodi y actívalo.\n\n"
-                                    "Fuente del repositorio\nhttps://condemor.pages.dev/pecador/")
+    from resources.lib import condemor
+
+    if condemor.preparar():
+        return abrir_ventana_kodi("Videos,plugin://%s/,return" % condemor.ADDON)
 
 
 def solicitar_actualizacion_lista(n, origen):
@@ -2029,7 +2026,9 @@ def mis_listas():
                 ("Recargar ahora", "RunPlugin(%s)" % url(accion="lista_recargar", i=i - 1)),
                 ("Quitar esta lista", "RunPlugin(%s)" % url(accion="lista_quitar", i=i - 1))])
             xbmcplugin.addDirectoryItem(HANDLE, url(accion="listas", n=i), li, True)
-        carpeta("Abrir Condemor", url(accion="abrir_condemor"), "DefaultAddonVideo.png", opcion_menu=True)
+        from resources.lib import condemor
+        carpeta("Abrir Condemor" if condemor.activo() else "Instalar Condemor",
+                url(accion="abrir_condemor"), "DefaultAddonVideo.png", opcion_menu=True)
         carpeta("ⓘ  Qué dirección puedo poner", url(accion="lista_ayuda"), "DefaultIconInfo.png")
         return xbmcplugin.endOfDirectory(HANDLE, cacheToDisc=False)
 

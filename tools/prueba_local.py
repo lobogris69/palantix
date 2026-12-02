@@ -512,7 +512,7 @@ comprobar("cine libre: muestra el documental con reproducción directa",
 r = abrir("?accion=listas")
 etiquetas_ = [i[0] for i in r["items"]]
 comprobar("Mis listas: «Añadir», las 3 listas (pasadas desde Ajustes) con su nº de títulos y la ayuda",
-          len(etiquetas_) == 6 and "Abrir Condemor" in etiquetas_ and "Añadir una lista" in etiquetas_[0] and "2 títulos" in etiquetas_[1]
+          len(etiquetas_) == 6 and "Instalar Condemor" in etiquetas_ and "Añadir una lista" in etiquetas_[0] and "2 títulos" in etiquetas_[1]
           and "1 título" in etiquetas_[2] and "Qué dirección" in etiquetas_[-1])
 comprobar("Mis listas: las casillas antiguas de Ajustes quedan vacías tras pasarlas", AJUSTES.get("lista_1") == "")
 
@@ -522,11 +522,65 @@ with patch.dict(AJUSTES, {"tdtchannels_activo": "true"}):
     r = abrir("?accion=tv_y_deportes")
     comprobar("TV y deportes conserva guía, deportes y radio",
               {"Guía TV", "Deportes", "TV internacional", "Radio"} <= {i[0] for i in r["items"]})
-r = abrir("?accion=abrir_condemor")
-comprobar("Condemor ausente explica cómo instalarlo", "https://condemor.pages.dev/pecador/" in r["dialogos"][-1][1])
-with patch.object(sys.modules["xbmc"], "getCondVisibility", lambda c: c == "System.AddonIsEnabled(plugin.video.condemor)"):
-    r = abrir("?accion=abrir_condemor")
-    comprobar("Condemor instalado se abre en Kodi", r["builtin"][-1] == "ActivateWindow(Videos,plugin://plugin.video.condemor/,return)")
+kodi = sys.modules["xbmc"]
+condemor_id = "plugin.video.condemor"
+repo_condemor_id = "repository.palantix.condemor"
+activos_condemor = set()
+instalados_condemor = set()
+comandos_condemor = []
+aceptar_repo_condemor = True
+
+
+def rpc_condemor(peticion):
+    datos = json.loads(peticion)
+    if datos["method"] == "Addons.GetAddonDetails":
+        addon_id = datos["params"]["addonid"]
+        resultado = {"addon": {"addonid": addon_id}} if addon_id in instalados_condemor else {}
+    else:
+        disponibles = [repo_condemor_id]
+        if activos_condemor.intersection({repo_condemor_id, "repository.condemor"}):
+            disponibles.append(condemor_id)
+        resultado = {"addons": [{"addonid": addon_id} for addon_id in disponibles]}
+    return json.dumps({"result": resultado})
+
+
+def comando_condemor(comando, bloqueante=False):
+    comandos_condemor.append(comando)
+    if comando.startswith(("InstallAddon(", "EnableAddon(")):
+        addon_id = comando.partition("(")[2][:-1]
+        if addon_id != repo_condemor_id or aceptar_repo_condemor:
+            activos_condemor.add(addon_id)
+            instalados_condemor.add(addon_id)
+
+
+with patch.object(kodi, "getCondVisibility", lambda c: c.partition("(")[2][:-1] in activos_condemor), \
+        patch.object(kodi, "executeJSONRPC", rpc_condemor), patch.object(kodi, "executebuiltin", comando_condemor):
+    aceptar_repo_condemor = False
+    abrir("?accion=abrir_condemor")
+    comprobar("Condemor: cancelar la fuente detiene la instalación",
+              comandos_condemor == ["InstallAddon(repository.palantix.condemor)"])
+    comandos_condemor.clear()
+    aceptar_repo_condemor = True
+    abrir("?accion=abrir_condemor")
+    destino_condemor = "ActivateWindow(Videos,plugin://plugin.video.condemor/,return)"
+    comprobar("Condemor: instala la fuente, luego el addon y lo abre en Kodi",
+              comandos_condemor == ["InstallAddon(repository.palantix.condemor)",
+                                     "InstallAddon(plugin.video.condemor)", destino_condemor])
+    comandos_condemor.clear()
+    abrir("?accion=abrir_condemor")
+    comprobar("Condemor instalado se abre sin reinstalar", comandos_condemor == [destino_condemor])
+    comandos_condemor.clear()
+    activos_condemor.remove(condemor_id)
+    abrir("?accion=abrir_condemor")
+    comprobar("Condemor instalado pero desactivado se puede habilitar",
+              comandos_condemor == ["EnableAddon(plugin.video.condemor)", destino_condemor])
+    comandos_condemor.clear()
+    activos_condemor.clear()
+    instalados_condemor.clear()
+    activos_condemor.add("repository.condemor")
+    abrir("?accion=abrir_condemor")
+    comprobar("Condemor usa el repositorio original si ya está activo",
+              comandos_condemor == ["InstallAddon(plugin.video.condemor)", destino_condemor])
 
 r = abrir("?accion=listas&n=1")
 comprobar("lista JSON agrupada (Todas + Comedia + Terror)", [i[0] for i in r["items"]] == ["[Todas] (2)", "Comedia (1)", "Terror (1)"])

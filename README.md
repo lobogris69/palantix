@@ -149,8 +149,10 @@ A partir de ahí las versiones nuevas llegan solas.
 - **Mi espacio** agrupa el seguimiento de series, las favoritas, el historial y
   **Mis listas**. **TV y deportes** reúne la guía, los deportes, la TV internacional
   y la radio si está habilitada. **Más** incluye Ajustes, Actualizar y el menú clásico.
-- En **Mi espacio → Mis listas → Abrir Condemor** se abre el complemento de Kodi
-  si está instalado y activo desde su [repositorio](https://condemor.pages.dev/pecador/).
+- En **Mi espacio → Mis listas → Instalar Condemor**, Kodi pide confirmar la
+  fuente opcional y el complemento. Si ya está instalado, se muestra **Abrir
+  Condemor**. Kodi descarga el complemento y sus actualizaciones desde el
+  [servidor del autor](https://condemor.pages.dev/pecador/).
 - Las listas remotas se abren con la última copia guardada. Si ha caducado,
   Palantix pide los cambios en segundo plano y conserva la copia si hay un fallo.
   **Recargar ahora** comprueba los cambios de forma inmediata.
