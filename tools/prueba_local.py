@@ -480,6 +480,26 @@ try:
 finally:
     AJUSTES["tdtchannels_activo"] = "false"
 
+from threading import Event  # noqa: E402
+from resources.lib import tv as tv_prueba  # noqa: E402
+
+liberar_fuente = Event()
+try:
+    resultados = tv_prueba.recoger_fuentes({"lista": lambda: ["Canal local"],
+                                            "epg": lambda: liberar_fuente.wait(10)},
+                                           lambda: False, espera=0.15)
+    comprobar("TV: una guía remota pendiente no impide devolver los canales disponibles",
+              resultados == {"lista": ["Canal local"]} and not liberar_fuente.is_set())
+finally:
+    liberar_fuente.set()
+
+with patch.object(sys.modules["xbmcgui"], "DialogProgress",
+                  return_value=types.SimpleNamespace(create=lambda *a: None, close=lambda: None,
+                                                     iscanceled=lambda: True)):
+    llamadas_guia = []
+    abrir("?accion=tv", mostrar_guia=lambda *a, **k: llamadas_guia.append(True))
+    comprobar("TV: cancelar la espera vuelve al menú sin abrir la cuadrícula", not llamadas_guia)
+
 r = abrir("?accion=cine_libre")
 comprobar("cine libre: muestra categorías", any(i[0] == "Documentales" for i in r["items"]))
 r = abrir("?accion=cine_libre&g=Documentales")

@@ -1,6 +1,8 @@
 """Clasificación y emparejamiento de los canales configurados con la guía."""
 import re
+import time
 from collections import defaultdict
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 
 from . import deportes, epg, listas
@@ -8,6 +10,30 @@ from . import deportes, epg, listas
 TDT_TV = "https://www.tdtchannels.com/lists/tv.m3u8"
 TDT_RADIO = "https://www.tdtchannels.com/lists/radio.m3u8"
 TDT_TTL = 4 * 3600
+ESPERA_GUIA = 5
+
+
+def recoger_fuentes(consultas, cancelada, espera=None):
+    """Espera un tiempo limitado y devuelve las fuentes que ya están listas."""
+    limite = time.monotonic() + (ESPERA_GUIA if espera is None else espera)
+    pool = ThreadPoolExecutor(max_workers=len(consultas))
+    pendientes = {pool.submit(accion): clave for clave, accion in consultas.items()}
+    datos = {}
+    try:
+        while pendientes:
+            if cancelada():
+                return None
+            restante = max(0, limite - time.monotonic())
+            completadas, _ = wait(pendientes, timeout=min(0.1, restante), return_when=FIRST_COMPLETED)
+            for futuro in completadas:
+                datos[pendientes.pop(futuro)] = futuro.result()
+            if restante <= 0:
+                break
+        return datos
+    finally:
+        for futuro in pendientes:
+            futuro.cancel()
+        pool.shutdown(wait=False)
 
 
 @dataclass
@@ -19,9 +45,9 @@ class Parrilla:
     internacionales: dict
 
 
-def canales_tdt(cache):
+def canales_tdt(cache, solo_cache=False):
     salida = []
-    for item in listas.cargar(TDT_TV, cache, TDT_TTL, canales=True):
+    for item in listas.cargar(TDT_TV, cache, TDT_TTL, canales=True, solo_cache=solo_cache):
         if not deportes.es_web(item["url"]):
             continue
         palabras = set(epg.normalizar(item["grupo"]).split())

@@ -34,7 +34,7 @@ _ATRIB = re.compile(r'([\w-]+)="([^"]*)"')
 _ANIO = re.compile(r"\s*\((\d{4})\)\s*$")
 
 
-def descargar(origen, cache_dir=None, ttl=3600):
+def descargar(origen, cache_dir=None, ttl=3600, solo_cache=False):
     """Devuelve el texto de la lista. Las remotas se guardan en caché `ttl` segundos."""
     origen = origen.strip()
     if not origen.lower().startswith(("http://", "https://")):
@@ -43,11 +43,12 @@ def descargar(origen, cache_dir=None, ttl=3600):
 
     cache = None
     if cache_dir:
-        os.makedirs(cache_dir, exist_ok=True)
         cache = os.path.join(cache_dir, "lista_%s.txt" % hashlib.md5(origen.encode()).hexdigest())
-        if os.path.exists(cache) and time.time() - os.path.getmtime(cache) < ttl:
+        if os.path.exists(cache) and (solo_cache or time.time() - os.path.getmtime(cache) < ttl):
             with open(cache, encoding="utf-8") as f:
                 return f.read()
+    if solo_cache:
+        return "[]"
     try:
         req = urllib.request.Request(origen, headers={"User-Agent": AGENTE})
         with urllib.request.urlopen(req, timeout=20) as r:
@@ -58,6 +59,7 @@ def descargar(origen, cache_dir=None, ttl=3600):
                 return f.read()
         raise
     if cache:
+        os.makedirs(cache_dir, exist_ok=True)
         with open(cache, "w", encoding="utf-8") as f:
             f.write(texto)
     return texto
@@ -153,5 +155,5 @@ def parsear(texto, eventos=False, canales=False):
     return [i for i in (_normaliza_item(d, canales=canales) for d in crudos) if i["titulo"] and (i["url"] or (eventos and i["inicio"]))]
 
 
-def cargar(origen, cache_dir=None, ttl=3600, eventos=False, canales=False):
-    return parsear(descargar(origen, cache_dir, ttl), eventos=eventos, canales=canales)
+def cargar(origen, cache_dir=None, ttl=3600, eventos=False, canales=False, solo_cache=False):
+    return parsear(descargar(origen, cache_dir, ttl, solo_cache=solo_cache), eventos=eventos, canales=canales)

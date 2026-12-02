@@ -1551,7 +1551,7 @@ def importar_canales_ekhorus():
         aviso("Activa EKHorus para importar sus canales")
 
 
-def listas_canales_tv(avisar_exportacion=False):
+def listas_canales_tv(avisar_exportacion=False, solo_cache=False):
     items = []
     reproductor = complemento_ace_stream()
     if reproductor and reproductor.getAddonInfo("name").casefold() == "ekhorus":
@@ -1576,7 +1576,8 @@ def listas_canales_tv(avisar_exportacion=False):
             items.append({"titulo": fuente["nombre"], "url": fuente["origen"], "grupo": "Mis canales", "poster": ""})
         elif deportes.es_web(fuente["origen"]):
             try:
-                cargados = listas.cargar(fuente["origen"], CACHE, min(300, ttl_listas()), canales=True)
+                cargados = listas.cargar(fuente["origen"], CACHE, min(300, ttl_listas()),
+                                         canales=True, solo_cache=solo_cache)
                 items.extend(dict(item, grupo=fuente["nombre"]) if item["grupo"] == "Sin grupo" else item
                              for item in cargados)
             except (OSError, ValueError, TypeError, AttributeError):
@@ -1588,9 +1589,9 @@ def tdtchannels_activo():
     return ADDON.getSetting("tdtchannels_activo") != "false"
 
 
-def cargar_canales_tdt():
+def cargar_canales_tdt(solo_cache=False):
     try:
-        return tv.canales_tdt(CACHE)
+        return tv.canales_tdt(CACHE, solo_cache=solo_cache)
     except (OSError, ValueError, TypeError, AttributeError):
         log("La lista de TDTChannels no está disponible")
         return []
@@ -1603,20 +1604,23 @@ def cargar_guia_tv(hora, fuente):
         return {"nombres": {}, "programas": {}}
 
 
-def datos_guia_deportes(hora):
-    from concurrent.futures import ThreadPoolExecutor
-
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        guia = pool.submit(cargar_guia_tv, hora, "doblem")
-        if tdtchannels_activo():
-            guia_tdt = pool.submit(cargar_guia_tv, hora, "tdtchannels")
-            lista_tdt = pool.submit(cargar_canales_tdt)
-        else:
-            guia_tdt = lista_tdt = None
-        canales_tv = listas_canales_tv(avisar_exportacion=True)
-        if lista_tdt is not None:
-            canales_tv.extend(lista_tdt.result())
-        return tv.preparar(canales_tv, guia.result(), guia_tdt.result() if guia_tdt else None)
+def datos_guia_deportes(hora, cancelada=lambda: False):
+    tdt = tdtchannels_activo()
+    consultas = {"doblem": lambda: cargar_guia_tv(hora, "doblem"), "canales": listas_canales_tv}
+    if tdt:
+        consultas.update(tdtchannels=lambda: cargar_guia_tv(hora, "tdtchannels"), lista_tdt=cargar_canales_tdt)
+    datos = tv.recoger_fuentes(consultas, cancelada)
+    if datos is None:
+        return None
+    if len(datos) < len(consultas):
+        aviso("Mostrando la guía con los canales y horarios disponibles")
+    canales = datos["canales"] if "canales" in datos else listas_canales_tv(solo_cache=True)
+    guia = datos.get("doblem") or epg.leer_cache(CACHE) or {"nombres": {}, "programas": {}}
+    guia_tdt = None
+    if tdt:
+        canales = canales + (datos["lista_tdt"] if "lista_tdt" in datos else cargar_canales_tdt(solo_cache=True))
+        guia_tdt = datos.get("tdtchannels") or epg.leer_cache(CACHE, "tdtchannels")
+    return tv.preparar(canales, guia, guia_tdt)
 
 
 def tv_internacional():
@@ -1682,13 +1686,29 @@ def guia_deportes():
 
 
 def guia_cuadricula_palantix():
-    hora = time.time()
-    parrilla = datos_guia_deportes(hora)
     if HANDLE >= 0:
         fin_listado(ok=False)
-    opciones = cuadricula_tv.mostrar(ADDON, parrilla.canales, parrilla.programas, hora,
-                                    ADDON.getSetting("deportes_sin_resultados") != "false", seleccionar_programa,
-                                    logos=parrilla.logos, grupos=parrilla.grupos)
+    hora = time.time()
+    carga = xbmcgui.DialogProgress()
+    carga.create("TV", "Cargando los canales y la programación…")
+    try:
+        parrilla = datos_guia_deportes(hora, carga.iscanceled)
+    except Exception as error:
+        log("No se pudo preparar la guía de TV: %s" % type(error).__name__)
+        aviso("No se pudo abrir la guía de TV")
+        return
+    finally:
+        carga.close()
+    if parrilla is None:
+        return
+    try:
+        opciones = cuadricula_tv.mostrar(ADDON, parrilla.canales, parrilla.programas, hora,
+                                        ADDON.getSetting("deportes_sin_resultados") != "false", seleccionar_programa,
+                                        logos=parrilla.logos, grupos=parrilla.grupos)
+    except (RuntimeError, ValueError, TypeError) as error:
+        log("No se pudo mostrar la cuadrícula de TV: %s" % type(error).__name__)
+        aviso("La cuadrícula de TV no se pudo abrir. Usa Deportes → Canales en directo.")
+        return
     if opciones:
         xbmc.executebuiltin("ActivateWindow(Videos,%s,return)" % url(accion="deportes"))
 
