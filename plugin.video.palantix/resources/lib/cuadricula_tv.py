@@ -92,7 +92,7 @@ def mostrar(addon, canales, programas, hora, ocultar, seleccionar, logos=None, g
                 self.boton(449, 34, 185, "Horas  ▶", self.mover, (1, 0), alto=55),
                 self.boton(675, 34, 205, "▲  Canales", self.mover, (0, -1), alto=55),
                 self.boton(889, 34, 205, "Canales  ▼", self.mover, (0, 1), alto=55),
-                self.boton(1135, 34, 225, "Opciones de TV", self.abrir_opciones, (), alto=55),
+                self.boton(1135, 34, 225, "Deportes", self.abrir_opciones, (), alto=55),
             ]
             if categorias:
                 self.botones.append(self.boton(1372, 34, 150, "Grupos", self.elegir_grupo, (), alto=55))

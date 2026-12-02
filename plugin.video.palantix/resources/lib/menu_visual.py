@@ -5,7 +5,7 @@ from urllib.parse import parse_qsl, urlsplit
 TITULOS = {
     "m_peliculas": "Películas", "m_series": "Series", "favoritas": "Mis favoritas",
     "listas": "Mis listas", "cine_libre": "Cine libre y documentales", "tv_internacional": "TV internacional",
-    "radio_tdt": "Radio", "deportes": "Opciones de TV", "deportes_canales": "Canales en directo",
+    "radio_tdt": "Radio", "deportes": "Deportes", "deportes_canales": "Canales en directo",
     "deportes_epg": "Guía TV", "deportes_fuentes": "Mis fuentes de TV", "deportes_hoy": "Deportes hoy",
     "deportes_eventos": "Eventos deportivos", "deportes_lista": "Canales y eventos",
     "anios": "Por año", "a_medias": "Continuar viendo", "trakt": "Trakt", "trakt_progreso": "Progreso de series",

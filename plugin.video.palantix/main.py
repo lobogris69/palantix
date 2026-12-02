@@ -663,6 +663,7 @@ def menu():
     carpeta("Mis favoritas", url(accion="favoritas"), "DefaultFavourites.png")
     carpeta(cine_libre.TITULO, url(accion="cine_libre"), "DefaultMovies.png")
     carpeta("TV", url(accion="tv"), "DefaultTVShows.png")
+    carpeta("Deportes", url(accion="deportes"), "DefaultTVShows.png")
     carpeta("TV internacional", url(accion="tv_internacional"), "DefaultTVShows.png")
     if tdtchannels_activo():
         carpeta("Radio", url(accion="radio_tdt"), "DefaultMusicSongs.png")
@@ -1504,18 +1505,20 @@ def destino_canal(enlace):
 
 
 def menu_deportes():
+    carpeta("Canales en directo", url(accion="deportes_canales"), "DefaultTVShows.png")
+    reproductor = complemento_ace_stream()
+    tiene_ekhorus = reproductor and reproductor.getAddonInfo("name").casefold() == "ekhorus"
+    if tiene_ekhorus:
+        carpeta("Canales de EKHorus", deportes.ruta_catalogo_ekhorus(), "DefaultTVShows.png")
     carpeta("Hoy", url(accion="deportes_hoy"))
     carpeta("Eventos en directo", url(accion="deportes_eventos", modo="directo"))
     carpeta("Próximos eventos", url(accion="deportes_eventos", modo="proximos"))
     carpeta("Detener reproducción", url(accion="deportes_detener"))
-    carpeta("Canales en directo", url(accion="deportes_canales"), "DefaultTVShows.png")
     carpeta("Guía TV", url(accion="deportes_epg"), "DefaultTVShows.png")
     carpeta("Cuadrícula de Palantix", url(accion="deportes_guia_propia"), "DefaultTVShows.png")
     if xbmc.getCondVisibility("PVR.HasTVChannels | System.AddonIsEnabled(pvr.iptvsimple)"):
         carpeta("Cuadrícula de canales de Kodi", url(accion="deportes_cuadricula"), "DefaultTVShows.png")
-    reproductor = complemento_ace_stream()
-    if reproductor and reproductor.getAddonInfo("name").casefold() == "ekhorus":
-        carpeta("Canales de EKHorus", deportes.ruta_catalogo_ekhorus(), "DefaultTVShows.png")
+    if tiene_ekhorus:
         carpeta("Importar canales de EKHorus", url(accion="tv_importar_ekhorus"), "DefaultAddSource.png")
     carpeta("Mis fuentes", url(accion="deportes_fuentes"), "DefaultPlaylist.png")
     return fin_listado()
@@ -1567,7 +1570,7 @@ def listas_canales_tv(avisar_exportacion=False):
                     item["pais"] = paises[cid]
             items.extend(exportados)
         elif avisar_exportacion:
-            aviso("EKHorus aún no ha exportado canales. Ve a Opciones de TV → Importar canales de EKHorus.")
+            aviso("EKHorus aún no ha exportado canales. Ve a Deportes → Importar canales de EKHorus.")
     for fuente in mislistas.leer(perfil_deportes()):
         if deportes.ace_id(fuente["origen"]):
             items.append({"titulo": fuente["nombre"], "url": fuente["origen"], "grupo": "Mis canales", "poster": ""})
@@ -1853,7 +1856,7 @@ def complemento_ace_stream(avisar=False):
             pass
     if avisar:
         xbmcgui.Dialog().ok("Ace Stream", "Instala y activa Horus o EKHorus en Kodi y configura el motor Ace Stream "
-                            "para tu dispositivo. Después puedes gestionar tus enlaces en TV → Opciones de TV → Mis fuentes.")
+                            "para tu dispositivo. Después puedes gestionar tus enlaces en Deportes → Mis fuentes.")
     return None
 
 

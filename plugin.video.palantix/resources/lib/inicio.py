@@ -307,6 +307,7 @@ def menu(url, con_trakt=False, con_radio=True):
          ("Mi lista", "DefaultFavourites.png", "carpeta", url(accion="favoritas")),
          (TITULO_CINE_LIBRE, "DefaultMovies.png", "carpeta", url(accion="cine_libre")),
          ("TV", "DefaultTVShows.png", "dialogo", url(accion="tv")),
+         ("Deportes", "DefaultTVShows.png", "carpeta", url(accion="deportes")),
          ("TV internacional", "DefaultTVShows.png", "carpeta", url(accion="tv_internacional")),
          ("Mis listas", "DefaultPlaylist.png", "carpeta", url(accion="listas"))]
     if con_radio:

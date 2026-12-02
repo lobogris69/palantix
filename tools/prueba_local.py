@@ -187,12 +187,12 @@ from urllib.parse import urlencode  # noqa: E402
 r = abrir("")
 comprobar("menú principal incluye Cine libre y documentales",
           any(i[0] == "Cine libre y documentales" for i in r["items"]))
-comprobar("menú principal ofrece TV y TV internacional",
+comprobar("menú principal ofrece TV, Deportes y TV internacional",
           any(titulo == "TV" and u.endswith("?accion=tv") for titulo, u in r["items"])
-          and any(i[0] == "TV internacional" for i in r["items"]))
+          and {"Deportes", "TV internacional"}.issubset({i[0] for i in r["items"]}))
 r = abrir("?accion=deportes")
 comprobar("Deportes ofrece agenda, canales y fuentes",
-          [i[0] for i in r["items"]] == ["Hoy", "Eventos en directo", "Próximos eventos", "Detener reproducción", "Canales en directo", "Guía TV", "Cuadrícula de Palantix", "Mis fuentes"])
+          [i[0] for i in r["items"]] == ["Canales en directo", "Hoy", "Eventos en directo", "Próximos eventos", "Detener reproducción", "Guía TV", "Cuadrícula de Palantix", "Mis fuentes"])
 r = abrir("?accion=deportes_canales")
 comprobar("Deportes incorpora Teledeporte", any(i[0] == "Teledeporte" for i in r["items"]))
 cid = "a" * 40
@@ -1082,6 +1082,11 @@ def probar_menu_visual(addon, perfil, t, url, cargar_directorio, elegir_seguimie
     comprobar("submenús: también se adaptan directorios como el historial y los grupos de TV",
               cargar_directorio(url(accion="historial_vistos")).correcto
               and cargar_directorio(url(accion="tv_internacional")).correcto)
+    deportes = cargar_directorio(url(accion="deportes"))
+    filas, _ = menu_visual.filas(deportes, "/logo.png")
+    comprobar("Deportes abre el menú visual con Canales en directo en primer lugar",
+              deportes.correcto and filas[101][0]["label"] == "Canales en directo"
+              and menu_visual.parametros(filas[101][0]["url"]).get("accion") == "deportes_canales")
     comprobar("submenús: los destinos ajenos quedan fuera de la captura",
               cargar_directorio("plugin://script.module.horus/") is None)
     t.s_buscar = lambda texto, page: {"total_pages": 6, "results": [

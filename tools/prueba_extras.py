@@ -297,7 +297,7 @@ comprobar("inicio: sin clave de TMDB no se rompe (filas vacías)", all(v == [] f
 comprobar("inicio: menú lateral con Buscar, Películas, Series... y Menú clásico",
           [m[0] for m in inicio.menu(url)] == ["Inicio", "Hoy para ti", "Buscar", "Películas", "Series", "Mis series",
                                                "Volver al vídeo", "Historial de vistos", "Mi lista", "Cine libre y documentales",
-                                               "TV", "TV internacional", "Radio", "Mis listas", "Ajustes", "Actualizar",
+                                               "TV", "Deportes", "TV internacional", "Radio", "Mis listas", "Ajustes", "Actualizar",
                                                "Menú clásico", "Salir"])
 comprobar("Películas: Novedades abre el catálogo de estrenos en streaming",
           any(a["label"] == "Novedades" and "accion=novedades_streaming" in a["url"]
