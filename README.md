@@ -164,7 +164,7 @@ instalarla desde Google Play, iniciar sesión con una cuenta gratuita y aceptar
 el permiso de VPN de Android. Pulsa **Conectar** o **Desconectar** en Proton VPN
 y vuelve a Kodi. [Guía de Proton VPN para Android TV](https://protonvpn.com/support/android-tv)
 
-- **Verde · Ruta VPN** cuando las rutas IPv4 comprobadas salen por una interfaz de túnel.
+- **Verde · Conectada** cuando las rutas IPv4 comprobadas salen por una interfaz de túnel.
 - **Rojo · Sin VPN** cuando esas rutas usan la interfaz de la red normal.
 - **Ámbar · Sin confirmar** cuando Kodi no puede leer la ruta o las comprobaciones discrepan.
 

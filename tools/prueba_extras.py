@@ -594,5 +594,24 @@ for origenes, interfaces, esperado in (
 with patch.object(vpn, "_origen", side_effect=OSError):
     comprobar("VPN: error del sistema deja el estado sin confirmar", vpn.estado() == "ambar")
 
+import ctypes  # noqa: E402
+import socket  # noqa: E402
+import struct  # noqa: E402
+
+
+def ioctl_vpn(fd, operacion, datos):
+    if operacion != 0x8912:
+        raise OSError("Interfaz no visible por nombre")
+    _, puntero = struct.unpack("@iP", datos)
+    paso = 40 if struct.calcsize("P") == 8 else 32
+    fila = b"tun11".ljust(16, b"\0") + struct.pack("@H", socket.AF_INET) + b"\0\0" + socket.inet_aton("10.2.0.2")
+    ctypes.memmove(puntero, fila.ljust(paso, b"\0"), paso)
+    return struct.pack("@iP", paso, puntero)
+
+
+with patch("fcntl.ioctl", side_effect=ioctl_vpn), patch("socket.if_nameindex", return_value=[(1, "lo")]), \
+        patch.object(vpn, "_origen", return_value="10.2.0.2"):
+    comprobar("VPN: detecta un túnel omitido por la enumeración normal de Android", vpn.estado() == "verde")
+
 print("\n%s" % ("TODO CORRECTO" if not fallos else "%d FALLOS" % fallos))
 sys.exit(1 if fallos else 0)
