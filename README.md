@@ -147,21 +147,24 @@ A partir de ahí las versiones nuevas llegan solas.
 ## Fuentes de Stremio en Kodi
 
 En **Palantix → Ajustes → Fuentes**, activa **Buscar fuentes en complementos de
-Stremio**. Las tres primeras casillas traen Torrentio, Internet Archive y
-MediaFusion de serie. Las casillas adicionales admiten cualquier manifiesto
-HTTPS compatible con consultas de vídeo mediante identificadores IMDb.
+Stremio**. Torrentio, Internet Archive, MediaFusion (ElfHosted), Comet y
+una segunda instancia de MediaFusion vienen configurados de serie. Las
+casillas son editables y admiten manifiestos HTTPS compatibles con
+consultas de vídeo mediante identificadores IMDb.
 
 | Casilla | Complemento | Dónde obtener el manifiesto |
 | --- | --- | --- |
-| 4 | Comet | [Configurar Comet](https://comet.elfhosted.com/configure) |
+| 4 | Comet | [Manifiesto público de Midnight](https://cometfortheweebs.midnightignite.me/manifest.json) incluido |
 | 5 | AIOStreams | [Elegir una instancia y configurar AIOStreams](https://aiostreams.org/getting-started/public-instances/) |
 | 6 | Jackettio | [Configurar Jackettio](https://jackettio.elfhosted.com/configure) con tus propios servicios |
-| 7 | Nuvio Streams | [Instancia e instrucciones del proyecto](https://github.com/tapframe/NuvioStreamsAddon) |
-| 8 | DMM Cast u otra fuente | [DMM Cast](https://debridmediamanager.com/stremio) para tu propia biblioteca de Real-Debrid |
+| 7 | MediaFusion alternativo | [Manifiesto público de Midnight](https://mediafusionfortheweebs.midnightignite.me/manifest.json) incluido. El proyecto Nuvio Streams [retiró su instancia pública](https://github.com/tapframe/NuvioStreamsAddon/issues/80). |
+| 8 | DMM Cast u otra fuente | [DMM Cast](https://notes.debridmediamanager.com/es/dmm/stremio/) genera un enlace privado para tu cuenta, también con AllDebrid |
 | 9 | Otra fuente | Manifiesto de un complemento compatible de tu elección |
 
-Copia la URL HTTPS del manifiesto que genere el complemento y pégala en la
-casilla correspondiente. Usa **Comprobar manifiestos de Stremio** para ver el
+Los resultados de tipo magnet se reproducen con el servicio Debrid que
+ya hayas configurado en Palantix. Para las fuentes que requieren una
+configuración personal, copia la URL HTTPS del manifiesto que genere
+el complemento y pégala en la casilla correspondiente. Usa **Comprobar manifiestos de Stremio** para ver el
 estado de cada casilla. Un manifiesto accesible confirma que se puede leer su
 configuración. La disponibilidad de cada película o capítulo se comprueba al
 buscar fuentes. Si AIOStreams ya incluye un proveedor que has configurado
