@@ -2436,8 +2436,11 @@ def reproducir():
     try:
         buscar, proveedores = consulta_fuentes(api(obligatoria=False), fallos.append)
         fuentes = buscar(peli)
+        cancelada = barra.iscanceled()
     finally:
         barra.close()
+    if cancelada:
+        return no_reproducir()
 
     pref = preferencias()
     if peli.tmdb_id:
@@ -2463,7 +2466,10 @@ def reproducir():
                  if sha256(f.url.encode()).hexdigest()[:16] not in excluidas]
     if not ordenadas:
         if fallos:
-            aviso("Búsqueda incompleta: " + ", ".join(sorted(set(fallos))))
+            detalles = "\n".join(sorted(set(fallos)))
+            xbmcgui.Dialog().ok("Búsqueda incompleta",
+                                "No se pudo confirmar una fuente para «%s».\n\n"
+                                "Servicios que no completaron la consulta:\n%s" % (nombre, detalles))
         else:
             aviso("No hay fuentes para «%s»%s" % (nombre, " en tu idioma" if fuentes else ""))
         return no_reproducir()
@@ -2475,7 +2481,7 @@ def reproducir():
     else:
         titulo_selector = "Elige fuente · " + ORDENES_FUENTES[pref["calidad_primero"]]
     if fallos:
-        aviso("Búsqueda incompleta: " + ", ".join(sorted(set(fallos))))
+        aviso("Algunas fuentes fallaron. Se muestran las disponibles.")
     for f, a, ultima in elegir_fuentes(ordenadas, titulo_selector, automatico):
         def elegir(videos):
             if f.archivo:
