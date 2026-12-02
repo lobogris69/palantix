@@ -26,6 +26,8 @@ import json
 import os
 import re
 import time
+import tempfile
+from urllib.error import HTTPError
 import urllib.request
 
 from .http import AGENTE
@@ -34,34 +36,78 @@ _ATRIB = re.compile(r'([\w-]+)="([^"]*)"')
 _ANIO = re.compile(r"\s*\((\d{4})\)\s*$")
 
 
-def descargar(origen, cache_dir=None, ttl=3600, solo_cache=False):
-    """Devuelve el texto de la lista. Las remotas se guardan en caché `ttl` segundos."""
+def _copia(base):
+    for ruta in (base + ".json", base + ".txt"):
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                fecha = os.fstat(f.fileno()).st_mtime
+                copia = json.load(f) if ruta.endswith(".json") else {"texto": f.read()}
+            if isinstance(copia, dict) and isinstance(copia.get("texto"), str):
+                return ruta, fecha, copia
+        except (OSError, ValueError):
+            continue
+    return "", 0, None
+
+
+def _guardar(ruta, copia):
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(ruta), delete=False) as f:
+        try:
+            json.dump(copia, f, ensure_ascii=False)
+            f.close()
+            os.replace(f.name, ruta)
+        finally:
+            if os.path.exists(f.name):
+                os.remove(f.name)
+
+
+def descargar(origen, cache_dir=None, ttl=3600, solo_cache=False, al_caducar=None, forzar=False, validar=None):
+    """Lee la copia de disco y revalida por HTTP si hace falta."""
     origen = origen.strip()
     if not origen.lower().startswith(("http://", "https://")):
         with open(origen, encoding="utf-8-sig") as f:
             return f.read()
 
-    cache = None
-    if cache_dir:
-        cache = os.path.join(cache_dir, "lista_%s.txt" % hashlib.md5(origen.encode()).hexdigest())
-        if os.path.exists(cache) and (solo_cache or time.time() - os.path.getmtime(cache) < ttl):
-            with open(cache, encoding="utf-8") as f:
-                return f.read()
+    base = os.path.join(cache_dir, "lista_%s" % hashlib.md5(origen.encode()).hexdigest()) if cache_dir else ""
+    ruta, fecha, copia = _copia(base) if base else ("", 0, None)
+    if copia is not None and not forzar:
+        if time.time() - fecha < ttl:
+            return copia["texto"]
+        if al_caducar:
+            al_caducar()
+            return copia["texto"]
     if solo_cache:
-        return "[]"
+        return copia["texto"] if copia is not None else "[]"
+
+    cabeceras = {"User-Agent": AGENTE}
+    if copia:
+        for clave, cabecera in (("etag", "If-None-Match"), ("modificada", "If-Modified-Since")):
+            if copia.get(clave):
+                cabeceras[cabecera] = copia[clave]
     try:
-        req = urllib.request.Request(origen, headers={"User-Agent": AGENTE})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            texto = r.read().decode("utf-8-sig", "replace")
-    except Exception:
-        if cache and os.path.exists(cache):  # sin red: tiramos de la última copia
-            with open(cache, encoding="utf-8") as f:
-                return f.read()
+        try:
+            req = urllib.request.Request(origen, headers=cabeceras)
+            with urllib.request.urlopen(req, timeout=20) as r:
+                texto = r.read().decode("utf-8-sig", "replace")
+                respuesta = getattr(r, "headers", {})
+                nueva = {"texto": texto, "etag": respuesta.get("ETag"),
+                         "modificada": respuesta.get("Last-Modified")}
+        except HTTPError as error:
+            if error.code != 304 or copia is None:
+                raise
+            try:
+                os.utime(ruta, None)
+            except FileNotFoundError:
+                pass
+            return copia["texto"]
+        if validar is not None:
+            validar(texto)
+    except (OSError, ValueError, TypeError, AttributeError):
+        if copia is not None and not forzar:
+            return copia["texto"]
         raise
-    if cache:
-        os.makedirs(cache_dir, exist_ok=True)
-        with open(cache, "w", encoding="utf-8") as f:
-            f.write(texto)
+    if base:
+        _guardar(base + ".json", nueva)
     return texto
 
 
@@ -155,5 +201,10 @@ def parsear(texto, eventos=False, canales=False):
     return [i for i in (_normaliza_item(d, canales=canales) for d in crudos) if i["titulo"] and (i["url"] or (eventos and i["inicio"]))]
 
 
-def cargar(origen, cache_dir=None, ttl=3600, eventos=False, canales=False, solo_cache=False):
-    return parsear(descargar(origen, cache_dir, ttl, solo_cache=solo_cache), eventos=eventos, canales=canales)
+def cargar(origen, cache_dir=None, ttl=3600, eventos=False, canales=False, solo_cache=False,
+           al_caducar=None, forzar=False):
+    def validar(texto):
+        return parsear(texto, eventos=eventos, canales=canales)
+
+    return validar(descargar(origen, cache_dir, ttl, solo_cache=solo_cache, al_caducar=al_caducar,
+                             forzar=forzar, validar=validar))

@@ -4,7 +4,7 @@ Estructura (1920x1080):
   - Fondo: arte del elemento enfocado, con degradados para leer el texto.
   - Cartel (arriba-izquierda): título, año · nota · duración, etiqueta NUEVO, sinopsis.
   - Filas de carátulas (abajo): cada una es una lista horizontal dentro de un grupo vertical.
-  - Menú lateral con iconos (se despliega con nombres al enfocarlo).
+  - Menú lateral compacto con iconos, texto fijo y foco resaltado.
 python tools/crear_inicio_xml.py
 """
 import os
@@ -67,6 +67,18 @@ def capa_item(forma, enfocado, fid=0):
                 '<control type="image"><width>114</width><height>34</height><texture colordiffuse="FF2764A3">pildora.png</texture></control>'
                 '<control type="label"><width>114</width><height>34</height><align>center</align><aligny>center</aligny>'
                 '<font>font10</font><textcolor>FFFFFFFF</textcolor><label>[B]A MEDIAS[/B]</label></control></control>')
+    opcion = ""
+    if forma == "ancha":
+        normal = "!String.IsEqual(ListItem.Property(opcion_menu),1)"
+        titulo = titulo.replace("</control>", f"<visible>{normal}</visible></control>")
+        opcion = (f'<control type="group"><visible>String.IsEqual(ListItem.Property(opcion_menu),1)</visible>'
+                  f'<control type="image"><left>10</left><top>18</top><width>{w}</width><height>{h}</height>'
+                  '<texture colordiffuse="FF263348" diffuse="mascara_ancha.png">blanco.png</texture></control>'
+                  '<control type="image"><left>152</left><top>51</top><width>68</width><height>68</height>'
+                  '<texture>$INFO[ListItem.Art(icon)]</texture><aspectratio>keep</aspectratio></control>'
+                  '<control type="label"><left>24</left><top>130</top><width>324</width><height>58</height>'
+                  '<align>center</align><aligny>center</aligny><font>font27</font><textcolor>FFFFFFFF</textcolor>'
+                  '<label>$INFO[ListItem.Label]</label></control></control>')
     return ('<control type="group">%s%s'
             '<control type="image"><left>10</left><top>18</top><width>%d</width><height>%d</height>'
             '<texture colordiffuse="FF22242E">blanco.png</texture><visible>String.IsEmpty(%s)</visible></control>'
@@ -75,9 +87,9 @@ def capa_item(forma, enfocado, fid=0):
             '<label>$INFO[ListItem.Label]</label><visible>String.IsEmpty(%s)</visible></control>'
             '<control type="image"><left>10</left><top>18</top><width>%d</width><height>%d</height>'
             '<texture diffuse="%s" background="true">%s</texture><aspectratio>scale</aspectratio></control>'
-            '%s%s%s%s%s%s</control>' % (zoom, sombra, w, h, arte.replace("$INFO[", "").rstrip("]"),
+            '%s%s%s%s%s%s%s</control>' % (zoom, sombra, w, h, arte.replace("$INFO[", "").rstrip("]"),
                                     w - 20, h - 20, arte.replace("$INFO[", "").rstrip("]"),
-                                    w, h, mascara, arte, borde, progreso, nuevo, seguida, a_medias, titulo))
+                                    w, h, mascara, arte, opcion, borde, progreso, nuevo, seguida, a_medias, titulo))
 
 
 def fila(fid, forma, siguiente, anterior):
@@ -87,7 +99,7 @@ def fila(fid, forma, siguiente, anterior):
             <control type="label" id="%(lab)d">
                 <width>1600</width><height>54</height><font>font27</font><textcolor>FFFFFFFF</textcolor>
                 <label>[B]$INFO[Window.Property(fila%(id)d)][/B]</label>
-                <visible>Integer.IsGreater(Container(%(id)d).NumItems,0)</visible>
+                <visible>Integer.IsGreater(Container(%(id)d).NumItems,0) + !String.IsEmpty(Window.Property(fila%(id)d))</visible>
             </control>
             <control type="list" id="%(id)d">
                 <width>1520</width><height>%(alto)d</height>
@@ -224,30 +236,30 @@ def xml():
         </control>
         <!-- menú lateral fijo -->
         <control type="group">
-            <control type="image"><width>365</width><height>1080</height><texture colordiffuse="FF131722">blanco.png</texture></control>
+            <control type="image"><width>365</width><height>1080</height><texture colordiffuse="FF121B2A">blanco.png</texture></control>
             <control type="list" id="%(menu)d">
-                <left>0</left><top>103</top><width>365</width><height>952</height>
+                <left>0</left><top>146</top><width>365</width><height>800</height>
                 <onright>9000</onright><orientation>vertical</orientation>
-                <itemlayout width="365" height="68">
-                    <control type="image"><left>12</left><top>5</top><width>340</width><height>58</height><texture colordiffuse="FF1C2A40" border="20">pildora.png</texture>
+                <itemlayout width="365" height="82">
+                    <control type="image"><left>12</left><top>7</top><width>340</width><height>68</height><texture colordiffuse="FF22354E" border="20">pildora.png</texture>
                         <visible>String.IsEqual(ListItem.Property(activa),1)</visible></control>
-                    <control type="image"><left>28</left><top>16</top><width>36</width><height>36</height><texture>$INFO[ListItem.Icon]</texture></control>
-                    <control type="label"><left>80</left><top>0</top><width>274</width><height>68</height><aligny>center</aligny><font>font27</font><textcolor>FFF1F4FA</textcolor>
+                    <control type="image"><left>33</left><top>22</top><width>36</width><height>36</height><texture>$INFO[ListItem.Icon]</texture></control>
+                    <control type="label"><left>85</left><top>0</top><width>274</width><height>82</height><aligny>center</aligny><font>font27</font><textcolor>FFF1F4FA</textcolor>
                         <label>$INFO[ListItem.Label]</label></control>
                 </itemlayout>
-                <focusedlayout width="365" height="68">
-                    <control type="image"><left>12</left><top>5</top><width>340</width><height>58</height><texture colordiffuse="FF1C2A40" border="20">pildora.png</texture>
+                <focusedlayout width="365" height="82">
+                    <control type="image"><left>12</left><top>7</top><width>340</width><height>68</height><texture colordiffuse="FF22354E" border="20">pildora.png</texture>
                         <visible>!Control.HasFocus(%(menu)d) + String.IsEqual(ListItem.Property(activa),1)</visible></control>
-                    <control type="image"><left>12</left><top>5</top><width>340</width><height>58</height><texture colordiffuse="FF254469" border="20">pildora.png</texture>
+                    <control type="image"><left>12</left><top>7</top><width>340</width><height>68</height><texture colordiffuse="FF315478" border="20">pildora.png</texture>
                         <visible>Control.HasFocus(%(menu)d) + !String.IsEqual(Window.Property(modo_visual),1)</visible></control>
-                    <control type="image"><left>12</left><top>5</top><width>340</width><height>58</height><texture colordiffuse="FF245995" border="20">pildora.png</texture>
+                    <control type="image"><left>12</left><top>7</top><width>340</width><height>68</height><texture colordiffuse="FF245995" border="20">pildora.png</texture>
                         <visible>Control.HasFocus(%(menu)d) + String.IsEqual(Window.Property(modo_visual),1)</visible></control>
-                    <control type="image"><left>12</left><top>17</top><width>4</width><height>34</height><texture colordiffuse="%(acento)s">blanco.png</texture>
+                    <control type="image"><left>12</left><top>22</top><width>4</width><height>34</height><texture colordiffuse="%(acento)s">blanco.png</texture>
                         <visible>Control.HasFocus(%(menu)d)</visible></control>
-                    <control type="image"><left>28</left><top>16</top><width>36</width><height>36</height><texture>$INFO[ListItem.Icon]</texture></control>
-                    <control type="label"><left>80</left><top>0</top><width>268</width><height>68</height><aligny>center</aligny><font>font27</font><textcolor>FFF1F4FA</textcolor>
+                    <control type="image"><left>33</left><top>22</top><width>36</width><height>36</height><texture>$INFO[ListItem.Icon]</texture></control>
+                    <control type="label"><left>85</left><top>0</top><width>268</width><height>82</height><aligny>center</aligny><font>font27</font><textcolor>FFF1F4FA</textcolor>
                         <label>$INFO[ListItem.Label]</label><visible>!Control.HasFocus(%(menu)d)</visible></control>
-                    <control type="label"><left>80</left><top>0</top><width>268</width><height>68</height><aligny>center</aligny><font>font27</font><textcolor>FFFFFFFF</textcolor>
+                    <control type="label"><left>85</left><top>0</top><width>268</width><height>82</height><aligny>center</aligny><font>font27</font><textcolor>FFFFFFFF</textcolor>
                         <label>[B]$INFO[ListItem.Label][/B]</label><visible>Control.HasFocus(%(menu)d)</visible></control>
                 </focusedlayout>
             </control>

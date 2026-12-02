@@ -2,7 +2,10 @@
 import re
 from urllib.parse import parse_qsl, urlsplit
 
+SECCIONES = {"mi_espacio": "Mi espacio", "tv_y_deportes": "TV y deportes", "mas": "Más"}
+
 TITULOS = {
+    **SECCIONES,
     "m_peliculas": "Películas", "m_series": "Series", "favoritas": "Mis favoritas",
     "listas": "Mis listas", "cine_libre": "Cine libre y documentales", "tv_internacional": "TV internacional",
     "radio_tdt": "Radio", "deportes": "Deportes", "deportes_canales": "Canales en directo",
@@ -28,7 +31,7 @@ DIALOGOS = {
     "deportes_anadir", "deportes_recordatorio", "deportes_detener", "perfiles_kodi", "actualizar",
     "valorar_visto", "ajustes_serie", "perfiles_visto", "perfiles_elegir", "aviso_plataforma", "oferta_streaming",
     "lista_nueva", "lista_ayuda", "asistente_configuracion", "copiar_preferencias", "orden_idiomas",
-    "ajustes", "vincular", "cuenta", "estado_indice", "tmdb_clave", "aviso_fuente", "trailer", "volver_video",
+    "ajustes", "vincular", "cuenta", "estado_indice", "tmdb_clave", "aviso_fuente", "trailer", "volver_video", "abrir_condemor",
 }
 _MUTACIONES = {
     "marcar_capitulo", "valorar_visto", "fav_poner", "fav_quitar", "lista_nueva", "lista_quitar", "lista_renombrar",
@@ -129,11 +132,13 @@ def tarjeta(destino, elemento, carpeta, logo, episodios):
     pos, total = tag.getResumeTime(), tag.getResumeTimeTotal()
     visto = bool(tag.getPlayCount()) and episodios
     accion = parametros(destino).get("accion")
-    tipo = ("reproducir" if elemento.getProperty("IsPlayable") == "true" else
+    tipo = ("salir" if accion == "salir_palantix" else "reproducir" if elemento.getProperty("IsPlayable") == "true" else
             "dialogo" if accion in DIALOGOS else "carpeta" if carpeta else "")
     marca = "Visto" if visto else "A medias" if pos else "Con fuente" if "Con fuente" in etiqueta else ""
     detalle = "Fuente detectada anteriormente" if episodios and marca == "Con fuente" else marca
+    opcion_menu = elemento.getProperty("opcion_menu")
     return {"label": etiqueta, "label2": etiqueta, "plot": tag.getPlot(),
+            "opcion_menu": opcion_menu, "icon": icon,
             "poster": poster or thumb, "thumb": thumb, "fanart": fanart,
             "info": " · ".join(filter(None, ("%d min" % round(duracion / 60) if duracion else "", detalle))),
             "destacado": marca, "seguida": marca, "visto": "1" if visto else "", "tipo": tipo, "url": destino,
@@ -163,4 +168,7 @@ def filas(directorio, logo):
         return resultado, nombres
     if episodios:
         return {101: tarjetas[:10], 102: tarjetas[10:]}, {101: "Capítulos", 102: "Más capítulos"}
+    if parametros(directorio.destino or "").get("accion") in SECCIONES:
+        filas = {i: tarjetas[n:n + 4] for i, n in enumerate(range(0, len(tarjetas), 4), 101)}
+        return filas, {i: "" for i in filas}
     return {101: tarjetas}, {101: "Opciones"}

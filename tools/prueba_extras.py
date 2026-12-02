@@ -294,14 +294,10 @@ inicio.datos_filas(PERF, TFalso(), url)
 comprobar("inicio: la segunda vez abre al instante (catálogo en caché, sin pedir a TMDB)", TFalso.llamadas == antes)
 filas = inicio.datos_filas(tempfile.mkdtemp(), None, url)
 comprobar("inicio: sin clave de TMDB no se rompe (filas vacías)", all(v == [] for v in filas.values()))
-comprobar("inicio: menú lateral con Buscar, Películas, Series... y Menú clásico",
-          [m[0] for m in inicio.menu(url)] == ["Inicio", "Hoy para ti", "Buscar", "Películas", "Series", "Mis series",
-                                               "Volver al vídeo", "Historial de vistos", "Mi lista", "Cine libre y documentales",
-                                               "TV", "Deportes", "TV internacional", "Radio", "Mis listas", "Ajustes", "Actualizar",
-                                               "Menú clásico", "Salir"])
-comprobar("Películas: Novedades abre el catálogo de estrenos en streaming",
-          any(a["label"] == "Novedades" and "accion=novedades_streaming" in a["url"]
-              for a in inicio.accesos_catalogo("peliculas", url)))
+comprobar("inicio: menú lateral compacto y retorno visible solo durante un vídeo",
+          [m[0] for m in inicio.menu(url)] == ["Inicio", "Buscar", "Películas", "Series",
+                                               "Mi espacio", "TV y deportes", "Más"]
+          and inicio.menu(url, con_video=True)[1][0] == "Volver al vídeo")
 
 # ---------------------------------------------------------------- pestañas Películas y Series
 class TPestanas(TFalso):
@@ -337,7 +333,7 @@ inicio.datos_pestana(PP, TPestanas(), url, "peliculas")
 comprobar("pestañas: la segunda vez abren al instante (caché)", TFalso.llamadas == antes)
 comprobar("pestañas: títulos de las filas", inicio.titulos("series")[110] == "Documentales" and inicio.titulos("inicio")[101] == "Continuar viendo")
 comprobar("menú lateral: Películas y Series cambian de pestaña sin salir",
-          [(m[0], m[2], m[3]) for m in inicio.menu(url)][3:5] == [("Películas", "pestana", "peliculas"), ("Series", "pestana", "series")])
+          [(m[0], m[2], m[3]) for m in inicio.menu(url)][2:4] == [("Películas", "pestana", "peliculas"), ("Series", "pestana", "series")])
 
 # Abre Suspense desde la misma pantalla que verá el usuario.
 from resources.lib import explorar  # noqa: E402
@@ -395,7 +391,7 @@ class VentanaInicioPrueba:
 
     def doModal(self):
         self.onInit()
-        self.filas[200].selectItem(3)
+        self.filas[200].selectItem(2)
         self.onClick(200)
         indice = next(i for i, tarjeta in enumerate(self.filas[100].items) if tarjeta.etiqueta == "Suspense")
         self.filas[100].selectItem(indice)
@@ -430,7 +426,7 @@ gui_generos = types.SimpleNamespace(WindowXML=VentanaInicioPrueba, ListItem=Elem
                                     Dialog=lambda: types.SimpleNamespace(select=lambda *args, **kw: 1))
 addon_generos = types.SimpleNamespace(getAddonInfo=lambda k: "", getSetting=lambda k: "")
 with patch.dict(sys.modules, {"xbmcgui": gui_generos,
-                              "xbmc": types.SimpleNamespace(executebuiltin=abiertos_genero.append)}):
+                              "xbmc": types.SimpleNamespace(executebuiltin=abiertos_genero.append, getCondVisibility=lambda c: False)}):
     inicio.abrir(addon_generos, PP, TPestanas(), url, cargar_exploracion=resultados_genero)
 
 class VentanaSubmenus(VentanaInicioPrueba):
@@ -472,10 +468,14 @@ class VentanaSubmenus(VentanaInicioPrueba):
         comprobar("búsqueda visual: Atrás vuelve directamente al acceso Buscar series",
                   self.foco == accesos and self.filas[accesos].getSelectedItem().etiqueta == "Buscar series")
         menu_lateral = self.filas[200]
-        mis_series = next(i for i, item in enumerate(menu_lateral.items) if item.etiqueta == "Mis series")
-        menu_lateral.selectItem(mis_series)
+        mi_espacio = next(i for i, item in enumerate(menu_lateral.items) if item.etiqueta == "Mi espacio")
+        menu_lateral.selectItem(mi_espacio)
         self.setFocusId(200)
         self.onClick(200)
+        comprobar("Mi espacio abre tarjetas y resalta su apartado lateral",
+                  menu_lateral.getSelectedItem().getProperty("activa") == "1"
+                  and self.filas[101].getSelectedItem().getProperty("opcion_menu") == "1")
+        self.onClick(101)
         comprobar("seguimiento visual: inicialmente muestra la recomendación del 1x02",
                   self.filas[101].getSelectedItem().etiqueta == "1x02")
         sg.marcar_visto(PP, {"tipo": "episodio", "tmdb": 4242, "s": 1, "e": 3})
@@ -508,6 +508,8 @@ def directorio_visual_prueba(destino):
         contenido, etiqueta, siguiente = "episodes", "1x01. Piloto", url(accion="reproducir", tipo="episodio", s=1, e=1)
     elif accion == "s_buscar":
         contenido, etiqueta, siguiente = "tvshows", param.get("orden", "origen"), url(accion="temporadas", id=1)
+    elif accion == "mi_espacio":
+        contenido, etiqueta, siguiente = "", "Mis series", url(accion="seguir", estado="todos")
     elif accion == "seguir":
         episodio = 4 if "4242" in sg.leer(PP) else 2
         contenido, etiqueta, siguiente = "episodes", "1x%02d" % episodio, url(accion="reproducir", e=episodio, desde_seguimiento=1)
@@ -516,12 +518,15 @@ def directorio_visual_prueba(destino):
     item = ElementoVisual(etiqueta)
     if accion == "seguir":
         item.setProperty("IsPlayable", "true")
+    if accion == "mi_espacio":
+        item.setProperty("opcion_menu", "1")
     item.getArt = lambda k: "/p.jpg"
     item.tag.getDuration = lambda: 90
     item.tag.getPlot = lambda: ""
     item.tag.getPlayCount = item.tag.getResumeTime = item.tag.getResumeTimeTotal = lambda: 0
     directorio = menu_visual.Directorio(None)
     directorio.contenido = contenido
+    directorio.destino = destino
     if accion == "s_buscar":
         directorio.destino = url(accion=accion, q=param.get("q", "Mi serie"), orden=etiqueta)
         directorio.orden = (explorar.ORDENES_BUSQUEDA, etiqueta, "", directorio.destino)
@@ -539,9 +544,39 @@ def elegir_seguimiento_prueba(destino):
 
 
 with patch.dict(sys.modules, {"xbmcgui": gui_generos,
-                              "xbmc": types.SimpleNamespace(executebuiltin=abiertos_genero.append)}):
+                              "xbmc": types.SimpleNamespace(executebuiltin=abiertos_genero.append, getCondVisibility=lambda c: False)}):
     inicio.abrir(addon_generos, PP, TPestanas(), url, cargar_directorio=directorio_visual_prueba,
                  elegir_seguimiento=elegir_seguimiento_prueba)
+
+# La copia remota anterior sigue disponible al caducar o si el servidor falla.
+from urllib.error import HTTPError  # noqa: E402
+from resources.lib import listas  # noqa: E402
+
+with tempfile.TemporaryDirectory() as cache_listas:
+    origen = "https://ejemplo.invalid/catalogo.json"
+    contenido = b'[{"titulo":"Ejemplo","url":"https://ejemplo.invalid/anterior.mp4"}]'
+    respuesta = io.BytesIO(contenido)
+    respuesta.headers = {"ETag": '"revision-a"'}
+    with patch("urllib.request.urlopen", return_value=respuesta):
+        listas.cargar(origen, cache_listas)
+    solicitudes = []
+    error_304 = HTTPError(origen, 304, "Not Modified", {}, None)
+    with patch("urllib.request.urlopen", side_effect=error_304) as obtener:
+        guardada = listas.cargar(origen, cache_listas, ttl=0, al_caducar=lambda: solicitudes.append(True))
+        comprobar("listas: la copia caducada abre sin esperar a HTTP", bool(guardada) and solicitudes == [True]
+                  and not obtener.called)
+        revalidada = listas.cargar(origen, cache_listas, ttl=0)
+        comprobar("listas: ETag y HTTP 304 conservan el catálogo",
+                  revalidada == guardada and obtener.call_args.args[0].get_header("If-none-match") == '"revision-a"')
+    with patch("urllib.request.urlopen", return_value=io.BytesIO(b"<html>Error</html>")):
+        anterior = listas.cargar(origen, cache_listas, ttl=0)
+        comprobar("listas: una respuesta inválida conserva la copia", anterior == revalidada)
+    nueva = io.BytesIO(contenido.replace(b"anterior.mp4", b"nuevo.mp4"))
+    with patch("urllib.request.urlopen", return_value=nueva):
+        actualizada = listas.cargar(origen, cache_listas, ttl=0)
+        comprobar("listas: guardar cambios conserva el título y actualiza el enlace",
+                  actualizada[0]["url"].endswith("/nuevo.mp4")
+                  and listas.cargar(origen, cache_listas, solo_cache=True) == actualizada)
 
 print("\n%s" % ("TODO CORRECTO" if not fallos else "%d FALLOS" % fallos))
 sys.exit(1 if fallos else 0)
