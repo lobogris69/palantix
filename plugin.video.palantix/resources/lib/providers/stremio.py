@@ -62,11 +62,13 @@ def motivo_error(error):
 class Stremio(Proveedor):
     id = "stremio"
 
-    def __init__(self, manifiesto, numero, log=print, fallo=lambda proveedor: None, cache=None, segundo_plano=False):
+    def __init__(self, manifiesto, numero, log=print, fallo=lambda proveedor: None, cache=None, segundo_plano=False,
+                 estado=lambda mensaje: None):
         self.manifiesto = manifiesto
         self.nombre = "Stremio %d" % numero
         self.log = log
         self.fallo = fallo
+        self.estado = estado
         self.cache = Path(cache) if cache else None
         self.limite_pelis = 35 if segundo_plano else 50
         self._manifiesto = None
@@ -114,10 +116,19 @@ class Stremio(Proveedor):
         if peli.tipo == "episodio":
             tipo = "series"
             video += ":%d:%d" % (peli.temporada, peli.episodio)
+        etapa = "manifiesto"
         try:
-            return self._buscar(tipo, video)
+            partes, manifiesto = self.leer_manifiesto()
+            if not self._admite(manifiesto, tipo, video):
+                self.estado(self.nombre + " · no admite este tipo o identificador")
+                return []
+            etapa = "consulta del capítulo" if tipo == "series" else "consulta de la película"
+            fuentes = self._buscar(partes, manifiesto, tipo, video)
+            if not fuentes:
+                self.estado(self.nombre + " · respondió sin enlaces compatibles")
+            return fuentes
         except (OSError, ValueError, TypeError, sqlite3.Error) as error:
-            aviso = "%s (%s)" % (self.nombre, motivo_error(error))
+            aviso = "%s · %s: %s" % (self.nombre, etapa, motivo_error(error))
             self.fallo(aviso)
             self.log("[Palantix] " + aviso)
             return []
@@ -134,10 +145,7 @@ class Stremio(Proveedor):
                 self._manifiesto = manifiesto
             return partes, self._manifiesto
 
-    def _buscar(self, tipo, video):
-        partes, manifiesto = self.leer_manifiesto()
-        if not self._admite(manifiesto, tipo, video):
-            return []
+    def _buscar(self, partes, manifiesto, tipo, video):
         ruta = partes.path[:-len("manifest.json")] + "stream/%s/%s.json" % (tipo, quote(video, safe=":"))
         respuesta = self._pedir(urlunsplit(partes._replace(path=ruta)))
         if not isinstance(respuesta, dict) or not isinstance(respuesta.get("streams"), list):

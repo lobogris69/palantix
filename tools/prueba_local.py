@@ -123,6 +123,8 @@ def _mod(nombre, **attrs):
 
 
 def _seleccionar(titulo, opciones, **ajustes):
+    if titulo == "Ya hay fuentes disponibles":
+        return REGISTRO.get("fuentes_anticipadas", lambda: 1)()
     if opciones and isinstance(opciones[0], ListItem) and opciones[0].label.startswith(
             ("Reanudar desde ", "Volver a ver", "Reproducir desde el principio")):
         REGISTRO["confirmacion_capitulo"] = (titulo, opciones)
@@ -143,6 +145,7 @@ _mod("xbmcgui", ListItem=ListItem, NOTIFICATION_INFO=0, NOTIFICATION_WARNING=1, 
      Dialog=lambda: types.SimpleNamespace(
          notification=lambda t, m, *a: REGISTRO["avisos"].append(m),
          ok=lambda t, m: REGISTRO.setdefault("dialogos", []).append((t, m)),
+         textviewer=lambda t, m: REGISTRO.setdefault("dialogos", []).append((t, m)),
          input=lambda *a: REGISTRO.get("input", ""), contextmenu=lambda ops: (print("   MENÚ:", ops), REGISTRO.get("menu", 0))[1], select=_seleccionar))
 _mod("xbmcplugin", SORT_METHOD_LABEL=1, SORT_METHOD_VIDEO_YEAR=2, SORT_METHOD_UNSORTED=0,
      addDirectoryItem=lambda h, u, li, isFolder=False: REGISTRO["items"].append((li.label, u)),
@@ -626,7 +629,73 @@ with patch.dict(AJUSTES, {"prov_stremio": "true", "stremio_1": "https://ejemplo.
     titulo_error, detalle_error = r["dialogos"][-1]
     comprobar("capítulo: si un proveedor agota el tiempo, muestra el motivo completo y no reproduce",
               r["resuelto"][0] is False and titulo_error == "Búsqueda incompleta"
-              and "Stremio 1 (tiempo de espera agotado)" in detalle_error and "1x02" in detalle_error)
+              and "Stremio 1 · manifiesto: tiempo de espera agotado" in detalle_error and "1x02" in detalle_error)
+
+    def manifiesto_o_espera(req, **kwargs):
+        if req.full_url.endswith("/manifest.json"):
+            return BytesIO(b'{"name":"Prueba","resources":["stream"],"types":["series"]}')
+        raise TimeoutError()
+
+    with patch("urllib.request.build_opener",
+               return_value=types.SimpleNamespace(open=manifiesto_o_espera)):
+        r = abrir(EP)
+    comprobar("capítulo: diferencia un fallo del manifiesto de un fallo al buscar el capítulo",
+              "Stremio 1 · consulta del capítulo: tiempo de espera agotado" in r["dialogos"][-1][1])
+
+    def manifiesto_o_lista_vacia(req, **kwargs):
+        if req.full_url.endswith("/manifest.json"):
+            return BytesIO(b'{"name":"Prueba","resources":["stream"],"types":["series"]}')
+        return BytesIO(b'{"streams":[]}')
+
+    with patch("urllib.request.build_opener",
+               return_value=types.SimpleNamespace(open=manifiesto_o_lista_vacia)):
+        r = abrir(EP)
+    comprobar("capítulo: una respuesta vacía se distingue de un fallo de conexión",
+              r["dialogos"][-1][0] == "Sin fuentes compatibles"
+              and "Stremio 1 · respondió sin enlaces compatibles" in r["dialogos"][-1][1])
+
+terminar_fuente = Event()
+manifiesto_prueba = b'{"name":"Respaldo","resources":["stream"],"types":["series"]}'
+fuente_rapida = b'{"streams":[{"name":"1080p","title":"Castellano","url":"https://ejemplo.invalid/rapida.mp4"}]}'
+fuente_lenta = b'{"streams":[{"name":"4K","title":"Castellano","url":"https://ejemplo.invalid/lenta.mp4"}]}'
+
+
+def abrir_fuentes_prueba(req, **kwargs):
+    if req.full_url.endswith("/manifest.json"):
+        return BytesIO(manifiesto_prueba)
+    if "lento.invalid" in req.full_url:
+        terminar_fuente.wait(3)
+        return BytesIO(fuente_lenta)
+    return BytesIO(fuente_rapida)
+
+
+def esperar_todas():
+    terminar_fuente.set()
+    return 1
+
+
+with patch.dict(AJUSTES, {"prov_stremio": "true", "stremio_1": "https://lento.invalid/manifest.json",
+                         "stremio_3": "https://rapido.invalid/manifest.json", "prov_listas": "false"}), \
+        patch.dict(TMDB_FALSO, {"/tv/100/external_ids": {"imdb_id": "tt100"}}), \
+        patch("urllib.request.build_opener", return_value=types.SimpleNamespace(open=abrir_fuentes_prueba)):
+    try:
+        with patch.dict(REGISTRO, {"fuentes_anticipadas": lambda: 0, "select": 0}):
+            r = abrir(EP)
+            comprobar("capítulo: se puede reproducir la fuente rápida mientras la otra sigue esperando",
+                      r["resuelto"] == (True, "https://ejemplo.invalid/rapida.mp4")
+                      and "Resultados parciales" in r["selector"][0] and not terminar_fuente.is_set())
+    finally:
+        terminar_fuente.set()
+    # Usa una fuente lenta distinta en la segunda búsqueda y libera ambas solicitudes.
+    terminar_fuente = Event()
+    try:
+        with patch.dict(REGISTRO, {"fuentes_anticipadas": esperar_todas, "select": 0}):
+            r = abrir(EP)
+            comprobar("capítulo: esperar conserva las dos fuentes y el orden de calidad",
+                      r["resuelto"] == (True, "https://ejemplo.invalid/lenta.mp4")
+                      and len(r["selector"][1]) == 2 and "Resultados parciales" not in r["selector"][0])
+    finally:
+        terminar_fuente.set()
 r = abrir(EP)
 titulo_selector, opciones, _ = r["selector"]
 identidad, confirmacion = r["confirmacion_capitulo"]
