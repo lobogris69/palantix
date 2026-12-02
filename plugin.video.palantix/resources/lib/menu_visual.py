@@ -132,9 +132,10 @@ def tarjeta(destino, elemento, carpeta, logo, episodios):
     tipo = ("reproducir" if elemento.getProperty("IsPlayable") == "true" else
             "dialogo" if accion in DIALOGOS else "carpeta" if carpeta else "")
     marca = "Visto" if visto else "A medias" if pos else "Con fuente" if "Con fuente" in etiqueta else ""
+    detalle = "Fuente detectada anteriormente" if episodios and marca == "Con fuente" else marca
     return {"label": etiqueta, "label2": etiqueta, "plot": tag.getPlot(),
             "poster": poster or thumb, "thumb": thumb, "fanart": fanart,
-            "info": " · ".join(filter(None, ("%d min" % round(duracion / 60) if duracion else "", marca))),
+            "info": " · ".join(filter(None, ("%d min" % round(duracion / 60) if duracion else "", detalle))),
             "destacado": marca, "seguida": marca, "visto": "1" if visto else "", "tipo": tipo, "url": destino,
             "resume": (pos, total) if pos and total else None, "contexto": elemento.contexto}
 

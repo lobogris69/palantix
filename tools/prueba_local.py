@@ -612,6 +612,22 @@ REGISTRO["select"] = 1  # el usuario elige la 2ª del selector (la 1ª es el mag
 r = abrir(EP)
 comprobar("capítulo: selector ordenado y reproduce la elegida",
           r["resuelto"] == (True, "https://ejemplo.invalid/ficcion.s01e02.CASTELLANO.2160p.mkv"))
+
+
+def fuente_sin_respuesta(*args, **kwargs):
+    raise TimeoutError()
+
+
+with patch.dict(AJUSTES, {"prov_stremio": "true", "stremio_1": "https://ejemplo.invalid/manifest.json",
+                         "prov_listas": "false"}), patch.dict(TMDB_FALSO, {"/tv/100/external_ids": {"imdb_id": "tt100"}}):
+    with patch("urllib.request.build_opener",
+               return_value=types.SimpleNamespace(open=fuente_sin_respuesta)):
+        r = abrir(EP)
+    titulo_error, detalle_error = r["dialogos"][-1]
+    comprobar("capítulo: si un proveedor agota el tiempo, muestra el motivo completo y no reproduce",
+              r["resuelto"][0] is False and titulo_error == "Búsqueda incompleta"
+              and "Stremio 1 (tiempo de espera agotado)" in detalle_error and "1x02" in detalle_error)
+r = abrir(EP)
 titulo_selector, opciones, _ = r["selector"]
 identidad, confirmacion = r["confirmacion_capitulo"]
 comprobar("capítulo: identifica la serie, el número, el título y el estado antes de listar las fuentes",
