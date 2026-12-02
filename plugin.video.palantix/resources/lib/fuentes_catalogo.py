@@ -37,16 +37,21 @@ def preferencias(ajustes):
     }
 
 
+def manifiestos_stremio(ajustes):
+    return [(n, ajustes("stremio_%d" % n).strip()) for n in range(1, 10)]
+
+
 def consulta(t, ajustes, listas_url, cache, log, fallo=lambda proveedor: None, segundo_plano=False,
              estado=lambda mensaje: None):
     archivo_activo = ajustes("prov_archive_org") != "false"
     listas_url = listas_url if ajustes("prov_listas") != "false" else []
     manifiestos = []
     if ajustes("prov_stremio") == "true":
-        for n in range(1, 4):
-            origen = ajustes("stremio_%d" % n).strip()
-            if origen:
+        vistos = set()
+        for n, origen in manifiestos_stremio(ajustes):
+            if origen and origen not in vistos:
                 manifiestos.append((n, origen))
+                vistos.add(origen)
     extra = [ListaURL(listas_url, cache, max(1, _entero(ajustes, "cache_min", 60)) * 60, log, fallo)] if any(listas_url) else []
     extra += [Stremio(origen, n, log, fallo, cache=cache, segundo_plano=segundo_plano, estado=estado)
               for n, origen in manifiestos]

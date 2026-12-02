@@ -675,13 +675,14 @@ def esperar_todas():
 
 
 with patch.dict(AJUSTES, {"prov_stremio": "true", "stremio_1": "https://lento.invalid/manifest.json",
-                         "stremio_3": "https://rapido.invalid/manifest.json", "prov_listas": "false"}), \
+                         "stremio_8": "https://rapido.invalid/manifest.json",
+                         "stremio_9": "https://rapido.invalid/manifest.json", "prov_listas": "false"}), \
         patch.dict(TMDB_FALSO, {"/tv/100/external_ids": {"imdb_id": "tt100"}}), \
         patch("urllib.request.build_opener", return_value=types.SimpleNamespace(open=abrir_fuentes_prueba)):
     try:
         with patch.dict(REGISTRO, {"fuentes_anticipadas": lambda: 0, "select": 0}):
             r = abrir(EP)
-            comprobar("capítulo: se puede reproducir la fuente rápida mientras la otra sigue esperando",
+            comprobar("capítulo: un manifiesto adicional puede responder mientras la primera fuente sigue esperando",
                       r["resuelto"] == (True, "https://ejemplo.invalid/rapida.mp4")
                       and "Resultados parciales" in r["selector"][0] and not terminar_fuente.is_set())
     finally:
@@ -691,11 +692,20 @@ with patch.dict(AJUSTES, {"prov_stremio": "true", "stremio_1": "https://lento.in
     try:
         with patch.dict(REGISTRO, {"fuentes_anticipadas": esperar_todas, "select": 0}):
             r = abrir(EP)
-            comprobar("capítulo: esperar conserva las dos fuentes y el orden de calidad",
+            comprobar("capítulo: esperar conserva las dos fuentes sin duplicar manifiestos y respeta la calidad",
                       r["resuelto"] == (True, "https://ejemplo.invalid/lenta.mp4")
                       and len(r["selector"][1]) == 2 and "Resultados parciales" not in r["selector"][0])
     finally:
         terminar_fuente.set()
+with patch.dict(AJUSTES, {"stremio_9": "https://privado.invalid/configuracion/manifest.json"}), \
+        patch("urllib.request.build_opener",
+              return_value=types.SimpleNamespace(open=lambda req, **_: BytesIO(manifiesto_prueba))):
+    r = abrir("?accion=comprobar_manifiestos")
+    titulo, diagnostico = r["dialogos"][-1]
+    comprobar("ajustes: el diagnóstico incluye la última casilla y oculta sus datos privados",
+              titulo == "Fuentes de Stremio" and "Fuente 9 · Manifiesto accesible" in diagnostico
+              and "Fuente 8 · Sin configurar" in diagnostico and "privado.invalid" not in diagnostico)
+
 r = abrir(EP)
 titulo_selector, opciones, _ = r["selector"]
 identidad, confirmacion = r["confirmacion_capitulo"]

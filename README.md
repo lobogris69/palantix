@@ -144,6 +144,34 @@ A partir de ahí las versiones nuevas llegan solas.
 
 **Otros**: favoritas, tráiler (con el addon de YouTube), Internet Archive (cine de dominio público).
 
+## Fuentes de Stremio en Kodi
+
+En **Palantix → Ajustes → Fuentes**, activa **Buscar fuentes en complementos de
+Stremio**. Las tres primeras casillas traen Torrentio, Internet Archive y
+MediaFusion de serie. Las casillas adicionales admiten cualquier manifiesto
+HTTPS compatible con consultas de vídeo mediante identificadores IMDb.
+
+| Casilla | Complemento | Dónde obtener el manifiesto |
+| --- | --- | --- |
+| 4 | Comet | [Configurar Comet](https://comet.elfhosted.com/configure) |
+| 5 | AIOStreams | [Elegir una instancia y configurar AIOStreams](https://aiostreams.org/getting-started/public-instances/) |
+| 6 | Jackettio | [Configurar Jackettio](https://jackettio.elfhosted.com/configure) con tus propios servicios |
+| 7 | Nuvio Streams | [Instancia e instrucciones del proyecto](https://github.com/tapframe/NuvioStreamsAddon) |
+| 8 | DMM Cast u otra fuente | [DMM Cast](https://debridmediamanager.com/stremio) para tu propia biblioteca de Real-Debrid |
+| 9 | Otra fuente | Manifiesto de un complemento compatible de tu elección |
+
+Copia la URL HTTPS del manifiesto que genere el complemento y pégala en la
+casilla correspondiente. Usa **Comprobar manifiestos de Stremio** para ver el
+estado de cada casilla. Un manifiesto accesible confirma que se puede leer su
+configuración. La disponibilidad de cada película o capítulo se comprueba al
+buscar fuentes. Si AIOStreams ya incluye un proveedor que has configurado
+por separado, puedes dejar una de esas dos entradas vacía para no repetir
+consultas al mismo servicio.
+
+Las casillas vacías se omiten en la búsqueda. Guarda tus manifiestos privados
+en Kodi y usa estas fuentes solo para contenido que tengas autorización para
+reproducir.
+
 ## Formato de una lista
 JSON:
 ```json
