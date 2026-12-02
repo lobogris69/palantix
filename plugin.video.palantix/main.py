@@ -2083,9 +2083,9 @@ def preferencias():
     return fuentes_catalogo.preferencias(ADDON.getSetting)
 
 
-def consulta_fuentes(t, fallo=lambda proveedor: None):
+def consulta_fuentes(t, fallo=lambda proveedor: None, estado=lambda mensaje: None):
     origenes = origenes_listas() if ADDON.getSetting("prov_listas") != "false" else []
-    return fuentes_catalogo.consulta(t, ADDON.getSetting, origenes, CACHE, log, fallo)
+    return fuentes_catalogo.consulta(t, ADDON.getSetting, origenes, CACHE, log, fallo, estado=estado)
 
 
 def peliculas_disponibles(peliculas):
@@ -2311,7 +2311,7 @@ def no_reproducir():
     xbmcplugin.setResolvedUrl(HANDLE, False, xbmcgui.ListItem())
 
 
-def elegir_fuentes(ordenadas, titulo, automatico):
+def elegir_fuentes(ordenadas, titulo, automatico, estado_busqueda=""):
     """Reutiliza la búsqueda al descartar un enlace que no se puede resolver."""
     restantes = list(ordenadas)
     while restantes:
@@ -2323,7 +2323,12 @@ def elegir_fuentes(ordenadas, titulo, automatico):
                 extras = " ".join(analisis["extras"])
                 detalle = " · ".join(dict.fromkeys(filter(None, (fuente.proveedor, extras, fuente.etiqueta))))
                 opciones.append(xbmcgui.ListItem(label=resumen, label2=detalle))
+            if estado_busqueda:
+                opciones.append(xbmcgui.ListItem("Ver estado de la búsqueda"))
             seleccion = xbmcgui.Dialog().select(titulo, opciones, useDetails=True)
+            if estado_busqueda and seleccion == len(restantes):
+                xbmcgui.Dialog().textviewer("Estado de la búsqueda", estado_busqueda)
+                continue
             if seleccion < 0 or seleccion >= len(restantes):
                 return
         fuente, analisis = restantes.pop(seleccion)
@@ -2404,6 +2409,58 @@ def elegir_desde_seguimiento(destino):
     return url(**datos), True
 
 
+def buscar_para_reproducir(peli, nombre, ordenar):
+    mensaje = "Buscando fuentes para «%s»..." % nombre
+
+    def abrir_barra():
+        progreso_busqueda = xbmcgui.DialogProgress()
+        progreso_busqueda.create("Palantix", mensaje)
+        return progreso_busqueda
+
+    barra = abrir_barra()
+    fallos, sin_enlaces = [], []
+    cancelada = parcial = preguntado = False
+    disponible_desde = None
+    completadas_anteriores = -1
+
+    def avance(fuentes, completadas, total):
+        nonlocal barra, cancelada, parcial, preguntado, disponible_desde, completadas_anteriores
+        if barra.iscanceled():
+            cancelada = True
+            return False
+        if completadas != completadas_anteriores:
+            barra.update(100 * completadas // total, "%s\nProveedores consultados: %d de %d" %
+                         (mensaje, completadas, total))
+            completadas_anteriores = completadas
+            if disponible_desde is None and not preguntado and completadas < total and ordenar(fuentes):
+                disponible_desde = time.monotonic()
+        if (preguntado or completadas == total or disponible_desde is None
+                or time.monotonic() - disponible_desde < 0.4):
+            return True
+        preguntado = True
+        barra.close()
+        barra = None
+        opcion = xbmcgui.Dialog().select("Ya hay fuentes disponibles",
+                                         ["Ver fuentes disponibles", "Esperar a todas"])
+        if opcion == 1:
+            barra = abrir_barra()
+            completadas_anteriores = -1
+            return True
+        parcial = opcion == 0
+        cancelada = opcion < 0
+        return False
+
+    try:
+        buscar, proveedores = consulta_fuentes(api(obligatoria=False), fallos.append, sin_enlaces.append)
+        fuentes = buscar(peli, avance=avance)
+        if cancelada or (barra is not None and barra.iscanceled()):
+            return None
+        return fuentes, proveedores, tuple(fallos), tuple(sin_enlaces), parcial
+    finally:
+        if barra is not None:
+            barra.close()
+
+
 def reproducir():
     peli = ficha_reproduccion(PARAMS)
     episodio = peli.tipo == "episodio"
@@ -2430,28 +2487,8 @@ def reproducir():
         if n < 0:
             return no_reproducir()
         desde = previo["pos"] if n == 0 else 0
-    barra = xbmcgui.DialogProgress()
-    barra.create("Palantix", "Buscando fuentes para «%s»..." % nombre)
-    fallos = []
-    try:
-        buscar, proveedores = consulta_fuentes(api(obligatoria=False), fallos.append)
-        fuentes = buscar(peli)
-        cancelada = barra.iscanceled()
-    finally:
-        barra.close()
-    if cancelada:
-        return no_reproducir()
-
-    pref = preferencias()
-    if peli.tmdb_id:
-        disponible = bool(etiquetas.ordenar(fuentes, **pref))
-        if disponible or (not fallos and (not proveedores[2] or peli.imdb_id)):
-            ident = "%d:%d:%d" % (peli.tmdb_id, peli.temporada, peli.episodio) if episodio else peli.tmdb_id
-            config = (proveedores, pref, "episodios") if episodio else (proveedores, pref)
-            try:
-                disponibilidad.registrar(CACHE, config, ident, disponible)
-            except (OSError, sqlite3.Error):
-                log("No se pudo guardar la comprobación de fuentes")
+    pref_catalogo = preferencias()
+    pref = dict(pref_catalogo)
     subs_serie = ""
     if episodio:
         try:
@@ -2462,27 +2499,46 @@ def reproducir():
         except (OSError, sqlite3.Error):
             log("No se pudieron recuperar las preferencias de la serie")
     excluidas = PARAMS.get("reintentar", "").split(",")[:12]
-    ordenadas = [(f, a) for f, a in etiquetas.ordenar(fuentes, **pref)
-                 if sha256(f.url.encode()).hexdigest()[:16] not in excluidas]
+
+    def ordenar(fuentes):
+        return [(f, a) for f, a in etiquetas.ordenar(fuentes, **pref)
+                if sha256(f.url.encode()).hexdigest()[:16] not in excluidas]
+
+    resultado = buscar_para_reproducir(peli, nombre, ordenar)
+    if resultado is None:
+        return no_reproducir()
+    fuentes, proveedores, fallos, sin_enlaces, parcial = resultado
+    if peli.tmdb_id:
+        disponible = bool(etiquetas.ordenar(fuentes, **pref_catalogo))
+        if disponible or (not parcial and not fallos and (not proveedores[2] or peli.imdb_id)):
+            ident = "%d:%d:%d" % (peli.tmdb_id, peli.temporada, peli.episodio) if episodio else peli.tmdb_id
+            config = (proveedores, pref_catalogo, "episodios") if episodio else (proveedores, pref_catalogo)
+            try:
+                disponibilidad.registrar(CACHE, config, ident, disponible)
+            except (OSError, sqlite3.Error):
+                log("No se pudo guardar la comprobación de fuentes")
+    ordenadas = ordenar(fuentes)
+    estado_busqueda = "\n".join(sorted(set(fallos)) + sorted(set(sin_enlaces)))
     if not ordenadas:
-        if fallos:
-            detalles = "\n".join(sorted(set(fallos)))
-            xbmcgui.Dialog().ok("Búsqueda incompleta",
-                                "No se pudo confirmar una fuente para «%s».\n\n"
-                                "Servicios que no completaron la consulta:\n%s" % (nombre, detalles))
+        if estado_busqueda:
+            titulo = "Búsqueda incompleta" if fallos else "Sin fuentes compatibles"
+            xbmcgui.Dialog().textviewer(titulo, "No se pudo confirmar una fuente para «%s».\n\n%s" %
+                                        (nombre, estado_busqueda))
         else:
             aviso("No hay fuentes para «%s»%s" % (nombre, " en tu idioma" if fuentes else ""))
         return no_reproducir()
 
-    automatico = ADDON.getSetting("autoplay") == "true" and not PARAMS.get("elegir")
+    automatico = not parcial and ADDON.getSetting("autoplay") == "true" and not PARAMS.get("elegir")
     if episodio:
         punto = "Desde %s" % progreso.hhmmss(desde) if desde else "Desde el principio" if previo else ""
         titulo_selector = " · ".join(filter(None, (identidad, estado, punto, "Elige fuente")))
     else:
         titulo_selector = "Elige fuente · " + ORDENES_FUENTES[pref["calidad_primero"]]
-    if fallos:
+    if parcial:
+        titulo_selector += " · Resultados parciales"
+    elif fallos:
         aviso("Algunas fuentes fallaron. Se muestran las disponibles.")
-    for f, a, ultima in elegir_fuentes(ordenadas, titulo_selector, automatico):
+    for f, a, ultima in elegir_fuentes(ordenadas, titulo_selector, automatico, estado_busqueda):
         def elegir(videos):
             if f.archivo:
                 coincidencias = [n for n, v in enumerate(videos)
