@@ -27,6 +27,7 @@ TITULOS = {
     "temporadas": "Temporadas", "capitulos": "Capítulos",
 }
 DIALOGOS = {
+    "vpn",
     "tv", "deportes_guia_propia", "deportes_cuadricula", "tv_importar_ekhorus", "deportes_horus",
     "deportes_anadir", "deportes_recordatorio", "deportes_detener", "perfiles_kodi", "actualizar",
     "valorar_visto", "ajustes_serie", "perfiles_visto", "perfiles_elegir", "aviso_plataforma", "oferta_streaming",

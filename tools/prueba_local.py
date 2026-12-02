@@ -516,6 +516,20 @@ comprobar("Mis listas: «Añadir», las 3 listas (pasadas desde Ajustes) con su 
           and "1 título" in etiquetas_[2] and "Qué dirección" in etiquetas_[-1])
 comprobar("Mis listas: las casillas antiguas de Ajustes quedan vacías tras pasarlas", AJUSTES.get("lista_1") == "")
 
+kodi = sys.modules["xbmc"]
+vfs = sys.modules["xbmcvfs"]
+with patch.object(kodi, "getCondVisibility", lambda c: c == "System.Platform.Android"), \
+        patch.object(vfs, "exists", lambda u: u == "androidapp://sources/apps/ch.protonvpn.android.png", create=True):
+    r = abrir("?accion=vpn")
+    comprobar("VPN: el botón abre Proton directamente si está instalada",
+              r["builtin"][-1] == "StartAndroidActivity(ch.protonvpn.android)")
+with patch.dict(REGISTRO, {"select": 0}), \
+        patch.object(kodi, "getCondVisibility", lambda c: c == "System.Platform.Android"), \
+        patch.object(vfs, "exists", lambda u: False, create=True):
+    r = abrir("?accion=vpn")
+    comprobar("VPN: instala desde Google Play si falta la app",
+              "market://details?id=ch.protonvpn.android" in r["builtin"][-1])
+
 r = abrir("?accion=mi_espacio")
 comprobar("Mi espacio conserva historial, favoritas y listas", {"Historial de vistos", "Favoritas", "Mis listas"} <= {i[0] for i in r["items"]})
 with patch.dict(AJUSTES, {"tdtchannels_activo": "true"}):

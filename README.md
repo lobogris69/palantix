@@ -157,6 +157,20 @@ A partir de ahí las versiones nuevas llegan solas.
   Palantix pide los cambios en segundo plano y conserva la copia si hay un fallo.
   **Recargar ahora** comprueba los cambios de forma inmediata.
 
+## VPN en Android y Google TV
+
+Pulsa **VPN** en el menú lateral para abrir Proton VPN. La primera vez puedes
+instalarla desde Google Play, iniciar sesión con una cuenta gratuita y aceptar
+el permiso de VPN de Android. Pulsa **Conectar** o **Desconectar** en Proton VPN
+y vuelve a Kodi. [Guía de Proton VPN para Android TV](https://protonvpn.com/support/android-tv)
+
+- **Verde · Ruta VPN** cuando las rutas IPv4 comprobadas salen por una interfaz de túnel.
+- **Rojo · Sin VPN** cuando esas rutas usan la interfaz de la red normal.
+- **Ámbar · Sin confirmar** cuando Kodi no puede leer la ruta o las comprobaciones discrepan.
+
+El semáforo se actualiza en segundo plano. La comprobación de ruta no envía
+tráfico ni confirma la cobertura IPv6 o de todas las aplicaciones.
+
 ## Fuentes de Stremio en Kodi
 
 En **Palantix → Ajustes → Fuentes**, activa **Buscar fuentes en complementos de

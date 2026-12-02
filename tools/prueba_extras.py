@@ -578,5 +578,21 @@ with tempfile.TemporaryDirectory() as cache_listas:
                   actualizada[0]["url"].endswith("/nuevo.mp4")
                   and listas.cargar(origen, cache_listas, solo_cache=True) == actualizada)
 
+from resources.lib import vpn  # noqa: E402
+
+comprobar("VPN aparece en el lateral solo en Android",
+          "VPN" not in [item[0] for item in inicio.menu(url)]
+          and "VPN" in [item[0] for item in inicio.menu(url, con_vpn=True)])
+for origenes, interfaces, esperado in (
+    (("10.2.0.2", "10.2.0.2"), [("tun0", "10.2.0.2")], "verde"),
+    (("192.168.0.5", "192.168.0.5"), [("wlan0", "192.168.0.5")], "rojo"),
+    (("10.2.0.2", "192.168.0.5"), [("tun0", "10.2.0.2"), ("wlan0", "192.168.0.5")], "ambar"),
+    (("192.168.0.5", "192.168.0.5"), [], "ambar"),
+):
+    with patch.object(vpn, "_origen", side_effect=origenes), patch.object(vpn, "_interfaces", return_value=interfaces):
+        comprobar("VPN: ruta " + esperado, vpn.estado() == esperado)
+with patch.object(vpn, "_origen", side_effect=OSError):
+    comprobar("VPN: error del sistema deja el estado sin confirmar", vpn.estado() == "ambar")
+
 print("\n%s" % ("TODO CORRECTO" if not fallos else "%d FALLOS" % fallos))
 sys.exit(1 if fallos else 0)

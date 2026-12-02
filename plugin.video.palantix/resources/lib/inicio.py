@@ -294,7 +294,7 @@ def datos_filas(perfil, t, url, favoritas=(), filtrar_peliculas=lambda pelis: pe
     return filas
 
 
-def menu(url, con_video=False):
+def menu(url, con_video=False, con_vpn=False):
     principal = [
         ("Inicio", "", "pestana", "inicio"),
         ("Buscar", "DefaultAddonsSearch.png", "carpeta", url(accion="buscar")),
@@ -304,6 +304,8 @@ def menu(url, con_video=False):
         ("TV y deportes", "DefaultTVShows.png", "carpeta", url(accion="tv_y_deportes")),
         ("Más", "DefaultAddonService.png", "carpeta", url(accion="mas")),
     ]
+    if con_vpn:
+        principal.insert(-1, ("VPN", "DefaultAddonService.png", "vpn", url(accion="vpn")))
     if con_video:
         principal.insert(1, ("Volver al vídeo", "DefaultVideo.png", "dialogo", url(accion="volver_video")))
     return principal
@@ -359,7 +361,8 @@ def abrir(addon, perfil, t, url, favoritas=(), log=print,
             lateral.reset()
             self._menu_con_video = con_video
             indice = 0
-            for i, (nombre, icono, tipo, ruta) in enumerate(menu(url, con_video)):
+            con_vpn = xbmc.getCondVisibility("System.Platform.Android")
+            for i, (nombre, icono, tipo, ruta) in enumerate(menu(url, con_video, con_vpn)):
                 it = xbmcgui.ListItem(nombre)
                 it.setArt({"icon": icono or logo})
                 it.setProperty("tipo", tipo)
@@ -727,6 +730,9 @@ def abrir(addon, perfil, t, url, favoritas=(), log=print,
                 xbmc.executebuiltin("ActivateWindow(Home)")
             elif tipo == "ajustes":
                 addon.openSettings()
+            elif tipo == "vpn":
+                from . import vpn
+                vpn.gestionar()
             elif tipo == "reproducir":
                 self.reproducir(destino)
             elif destino:
