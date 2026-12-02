@@ -341,9 +341,15 @@ def main():
     segundos = 0
     pendiente = None
     ultimo_aviso = -60
+    if xbmc.getCondVisibility("System.Platform.Android"):
+        from resources.lib import vpn
+    else:
+        vpn = None
     with ThreadPoolExecutor(max_workers=1) as consultas:
         while not monitor.abortRequested():
             reproductor.vigilar()
+            if vpn and segundos % 5 == 0:
+                vpn.publicar(VENTANA)
             if segundos % 3 == 0 and (pendiente is None or pendiente.done()):
                 if pendiente is not None and pendiente.exception() is not None:
                     log("No se pudo actualizar el índice de fuentes")

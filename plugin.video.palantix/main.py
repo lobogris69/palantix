@@ -672,6 +672,8 @@ def menu():
     if tdtchannels_activo():
         carpeta("Radio", url(accion="radio_tdt"), "DefaultMusicSongs.png")
     carpeta("Mis listas", url(accion="listas"), "DefaultPlaylist.png")
+    if xbmc.getCondVisibility("System.Platform.Android"):
+        carpeta("VPN", url(accion="vpn"), "DefaultAddonService.png")
     carpeta("Ajustes", url(accion="ajustes"), "DefaultAddonService.png")
     carpeta("Actualizar Palantix  " + color("(versión %s)" % ADDON.getAddonInfo("version"), GRIS),
             url(accion="actualizar"), "DefaultAddonsUpdates.png")
@@ -706,6 +708,11 @@ def menu_tv_y_deportes():
     for titulo, accion, icono in opciones:
         carpeta(titulo, url(accion=accion), icono, opcion_menu=True)
     fin_listado()
+
+
+def gestionar_vpn():
+    from resources.lib import vpn
+    vpn.gestionar()
 
 
 def menu_mas():
@@ -2767,6 +2774,7 @@ def reproducir_directo():
 
 # ---------------------------------------------------------------- enrutador
 SIN_TMDB = {
+    "vpn": gestionar_vpn,
     "mi_espacio": menu_mi_espacio,
     "tv_y_deportes": menu_tv_y_deportes,
     "mas": menu_mas,
