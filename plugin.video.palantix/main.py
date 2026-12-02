@@ -2922,7 +2922,10 @@ def buscar_actualizacion():
         return xbmcgui.Dialog().ok("Palantix", "No se pudo leer la versión publicada en el repositorio.")
     if not actualizar.hay_nueva(local, remota):
         return xbmcgui.Dialog().ok("Palantix", "Ya tienes la última versión: %s" % local)
-    if actualizar.pedir_a_kodi(log):
+    if xbmc.getCondVisibility("System.Platform.Android"):
+        pasos = ("Para instalarla, sal de Palantix y abre Complementos → Mis complementos → "
+                 "Complementos de vídeo → Palantix. Pulsa Actualizar o Versiones.")
+    elif actualizar.pedir_a_kodi(log):
         pasos = ("Kodi está comprobando las actualizaciones del repositorio. "
                  "Si la instalación automática no se inicia, abre la ficha de Palantix en "
                  "Complementos → Mis complementos → Complementos de vídeo y selecciona Actualizar.")

@@ -164,12 +164,9 @@ instalarla desde Google Play, iniciar sesión con una cuenta gratuita y aceptar
 el permiso de VPN de Android. Pulsa **Conectar** o **Desconectar** en Proton VPN
 y vuelve a Kodi. [Guía de Proton VPN para Android TV](https://protonvpn.com/support/android-tv)
 
-- **Verde · Conectada** cuando las rutas IPv4 comprobadas salen por una interfaz de túnel.
-- **Rojo · Sin VPN** cuando esas rutas usan la interfaz de la red normal.
-- **Ámbar · Sin confirmar** cuando Kodi no puede leer la ruta o las comprobaciones discrepan.
-
-El semáforo se actualiza en segundo plano. La comprobación de ruta no envía
-tráfico ni confirma la cobertura IPv6 o de todas las aplicaciones.
+Consulta el estado de conexión en Proton VPN. En Android, Palantix avisa de
+las versiones nuevas y la instalación se gestiona desde la ficha del
+complemento en Kodi.
 
 ## Fuentes de Stremio en Kodi
 
