@@ -2102,22 +2102,35 @@ def peliculas_disponibles(peliculas):
     return visibles
 
 
+def diagnostico_manifiestos(incluir_vacios=False):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def estado(origen, numero):
+        try:
+            _, datos = Stremio(origen, numero, cache=CACHE).leer_manifiesto()
+            pistas = datos.get("behaviorHints")
+            if isinstance(pistas, dict) and pistas.get("configurationRequired"):
+                return "Requiere un manifiesto configurado"
+            recursos = datos["resources"]
+            admite = any(r == "stream" or (isinstance(r, dict) and r.get("name") == "stream")
+                         for r in recursos)
+            return "Manifiesto accesible" if admite else "Manifiesto sin recurso de reproducción"
+        except (OSError, ValueError, TypeError, sqlite3.Error) as error:
+            return motivo_error(error)
+
+    manifiestos = fuentes_catalogo.manifiestos_stremio(ADDON.getSetting)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        consultas = {}
+        for n, origen in manifiestos:
+            if origen and origen not in consultas:
+                consultas[origen] = pool.submit(estado, origen, n)
+        return ["Fuente %d · %s" % (n, consultas[origen].result() if origen else "Sin configurar")
+                for n, origen in manifiestos if origen or incluir_vacios]
+
+
 def comprobar_manifiestos():
-    lineas = []
-    for n in range(1, 4):
-        origen = ADDON.getSetting("stremio_%d" % n).strip()
-        estado = "Sin configurar"
-        if origen:
-            try:
-                _, datos = Stremio(origen, n, cache=CACHE).leer_manifiesto()
-                recursos = datos["resources"]
-                admite = any(r == "stream" or (isinstance(r, dict) and r.get("name") == "stream")
-                             for r in recursos)
-                estado = "Manifiesto accesible" if admite else "Manifiesto sin recurso de reproducción"
-            except (OSError, ValueError, TypeError, sqlite3.Error) as error:
-                estado = motivo_error(error)
-        lineas.append("Fuente %d · %s" % (n, estado))
-    xbmcgui.Dialog().ok("Fuentes de Stremio", "\n".join(lineas))
+    lineas = diagnostico_manifiestos(incluir_vacios=True)
+    xbmcgui.Dialog().textviewer("Fuentes de Stremio", "\n".join(lineas))
 
 
 def estado_indice():
@@ -2153,15 +2166,7 @@ def informe_palantix():
               "Stremio: " + ("activo" if ADDON.getSetting("prov_stremio") == "true" else "desactivado"),
               "EKHorus/Horus: " + ("activo" if complemento_ace_stream() else "desactivado o ausente")]
     if ADDON.getSetting("prov_stremio") == "true":
-        for n in range(1, 4):
-            origen = ADDON.getSetting("stremio_%d" % n).strip()
-            if origen:
-                try:
-                    Stremio(origen, n, cache=CACHE).leer_manifiesto()
-                    estado = "manifiesto accesible"
-                except (OSError, ValueError, TypeError, sqlite3.Error) as error:
-                    estado = motivo_error(error)
-                lineas.append("Fuente %d · %s" % (n, estado))
+        lineas.extend(diagnostico_manifiestos())
     ultimo = xbmcgui.Window(10000).getProperty("palantix.ultimo_error")
     if ultimo in ("Error de Kodi al continuar el vídeo", "Error de Kodi al iniciar el vídeo"):
         lineas.append("Último error de reproducción: " + ultimo)
@@ -2704,6 +2709,7 @@ SIN_TMDB = {
     "trailer": trailer,
     "ajustes": ADDON.openSettings,
     "asistente_configuracion": asistente_configuracion,
+    "comprobar_manifiestos": comprobar_manifiestos,
     "estado_indice": estado_indice,
     "copiar_preferencias": copiar_preferencias,
     "orden_idiomas": configurar_prioridad_idiomas,
