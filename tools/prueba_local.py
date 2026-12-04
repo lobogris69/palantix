@@ -518,17 +518,29 @@ comprobar("Mis listas: las casillas antiguas de Ajustes quedan vacías tras pasa
 
 kodi = sys.modules["xbmc"]
 vfs = sys.modules["xbmcvfs"]
-with patch.object(kodi, "getCondVisibility", lambda c: c == "System.Platform.Android"), \
+with patch.dict(REGISTRO, {"select": 1}), \
+        patch.object(kodi, "getCondVisibility", lambda c: c == "System.Platform.Android"), \
         patch.object(vfs, "exists", lambda u: u == "androidapp://sources/apps/ch.protonvpn.android.png", create=True):
+    PROPIEDADES["palantix.vpn"] = "verde"
     r = abrir("?accion=vpn")
-    comprobar("VPN: el botón abre Proton directamente si está instalada",
-              r["builtin"][-1] == "StartAndroidActivity(ch.protonvpn.android)")
-with patch.dict(REGISTRO, {"select": 0}), \
+    comprobar("VPN: abrir Proton borra el resultado anterior",
+              r["builtin"][-1] == "StartAndroidActivity(ch.protonvpn.android)" and "palantix.vpn" not in PROPIEDADES)
+with patch.dict(REGISTRO, {"select": 2}), \
         patch.object(kodi, "getCondVisibility", lambda c: c == "System.Platform.Android"), \
         patch.object(vfs, "exists", lambda u: False, create=True):
     r = abrir("?accion=vpn")
     comprobar("VPN: instala desde Google Play si falta la app",
               "market://details?id=ch.protonvpn.android" in r["builtin"][-1])
+from resources.lib import vpn as vpn_prueba  # noqa: E402
+with patch.dict(REGISTRO, {"select": 0}), \
+        patch.object(kodi, "getCondVisibility", lambda c: c == "System.Platform.Android"), \
+        patch.object(vfs, "exists", lambda u: True, create=True), \
+        patch.object(vpn_prueba, "estado", return_value="verde"):
+    vpn_prueba.gestionar()
+    comprobar("VPN: la comprobación manual actualiza el indicador y programa su caducidad",
+              PROPIEDADES.get("palantix.vpn") == "verde"
+              and "ClearProperty(palantix.vpn,10000),00:01:00" in REGISTRO["builtin"][-1])
+    PROPIEDADES.pop("palantix.vpn", None)
 
 catalogo_actualizacion = b'<addons><addon id="plugin.video.palantix" version="9.0.0"/></addons>'
 addon_actualizacion = sys.modules["xbmcaddon"].Addon()

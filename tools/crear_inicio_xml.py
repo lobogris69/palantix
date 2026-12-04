@@ -197,6 +197,27 @@ def fila_compacta(fid):
             </control>''' % {"id": fid, "menu": MENU, "normal": pestana(False), "foco": pestana(True)}
 
 
+def semaforo_vpn():
+    es_vpn = "String.IsEqual(ListItem.Property(tipo),vpn)"
+    propiedad = "Window(10000).Property(palantix.vpn)"
+    verificado = " | ".join(f"String.IsEqual({propiedad},{estado})" for estado in ("verde", "rojo"))
+    controles = []
+    for color, texto, condicion in (
+        ("FF51D782", "Conectada", f"String.IsEqual({propiedad},verde)"),
+        ("FFFF6970", "Red normal", f"String.IsEqual({propiedad},rojo)"),
+        ("FFFFC46D", "Sin verificar", f"![{verificado}]"),
+    ):
+        controles.append(
+            f'<control type="group"><visible>{es_vpn} + {condicion}</visible>'
+            f'<control type="image"><left>39</left><top>29</top><width>24</width><height>24</height>'
+            f'<texture colordiffuse="{color}" border="12">pildora.png</texture></control>'
+            f'<control type="label"><left>157</left><width>181</width><height>82</height><aligny>center</aligny>'
+            f'<align>right</align><font>font13</font><textcolor>{color}</textcolor><label>{texto}</label></control>'
+            '</control>'
+        )
+    return "".join(controles)
+
+
 def xml():
     filas = fila_compacta(112) + fila_compacta(113) + "".join(fila(fid, forma, None, None) for fid, forma in FILAS)
     carteles = "".join(cartel(fid) for fid, _ in FILAS)
@@ -244,7 +265,8 @@ def xml():
                 <itemlayout width="365" height="82">
                     <control type="image"><left>12</left><top>7</top><width>340</width><height>68</height><texture colordiffuse="FF22354E" border="20">pildora.png</texture>
                         <visible>String.IsEqual(ListItem.Property(activa),1)</visible></control>
-                    <control type="image"><left>33</left><top>22</top><width>36</width><height>36</height><texture>$INFO[ListItem.Icon]</texture></control>
+                    <control type="image"><left>33</left><top>22</top><width>36</width><height>36</height><texture>$INFO[ListItem.Icon]</texture><visible>!String.IsEqual(ListItem.Property(tipo),vpn)</visible></control>
+                    %(semaforo)s
                     <control type="label"><left>85</left><top>0</top><width>274</width><height>82</height><aligny>center</aligny><font>font27</font><textcolor>FFF1F4FA</textcolor>
                         <label>$INFO[ListItem.Label]</label></control>
                 </itemlayout>
@@ -257,7 +279,8 @@ def xml():
                         <visible>Control.HasFocus(%(menu)d) + String.IsEqual(Window.Property(modo_visual),1)</visible></control>
                     <control type="image"><left>12</left><top>22</top><width>4</width><height>34</height><texture colordiffuse="%(acento)s">blanco.png</texture>
                         <visible>Control.HasFocus(%(menu)d)</visible></control>
-                    <control type="image"><left>33</left><top>22</top><width>36</width><height>36</height><texture>$INFO[ListItem.Icon]</texture></control>
+                    <control type="image"><left>33</left><top>22</top><width>36</width><height>36</height><texture>$INFO[ListItem.Icon]</texture><visible>!String.IsEqual(ListItem.Property(tipo),vpn)</visible></control>
+                    %(semaforo)s
                     <control type="label"><left>85</left><top>0</top><width>268</width><height>82</height><aligny>center</aligny><font>font27</font><textcolor>FFF1F4FA</textcolor>
                         <label>$INFO[ListItem.Label]</label><visible>!Control.HasFocus(%(menu)d)</visible></control>
                     <control type="label"><left>85</left><top>0</top><width>268</width><height>82</height><aligny>center</aligny><font>font27</font><textcolor>FFFFFFFF</textcolor>
@@ -268,7 +291,7 @@ def xml():
     </controls>
 </window>
 ''' % {"fondo": FONDO, "carteles": carteles, "filas": filas, "menu": MENU, "acento": ACENTO, "t2": TEXTO2,
-       "ninguna": " + ".join("!Control.HasFocus(%d)" % fid for fid, _ in FILAS)}
+       "semaforo": semaforo_vpn(), "ninguna": " + ".join("!Control.HasFocus(%d)" % fid for fid, _ in FILAS)}
 
 
 if __name__ == "__main__":

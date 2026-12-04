@@ -611,5 +611,20 @@ with tempfile.TemporaryDirectory() as perfil_arranque:
         inicio.abrir(addon_generos, perfil_arranque, t_arranque, url,
                      solicitar_actualizacion=lambda *a: solicitudes_inicio.append(a))
 
+from resources.lib import vpn  # noqa: E402
+
+for rutas, ip, mascara, puerta, esperado in (
+    (("10.2.0.2", "10.2.0.2", ""), "10.2.0.2", "255.255.255.255", "", "verde"),
+    (("10.2.0.2", "10.2.0.2", ""), "10.2.0.2", "255.255.255.0", "10.2.0.1", "ambar"),
+    (("10.2.0.2", "10.2.0.2", "2001:db8::1"), "10.2.0.2", "255.255.255.255", "", "ambar"),
+    (("", "", "2a07:b944::2:2"), "", "", "", "verde"),
+    (("192.168.1.4", "192.168.1.4", ""), "192.168.1.4", "255.255.255.0", "192.168.1.1", "rojo"),
+    (("192.168.1.4", "10.2.0.2", ""), "192.168.1.4", "255.255.255.0", "192.168.1.1", "ambar"),
+    (("10.2.0.2", "10.2.0.2", ""), "", "", "", "ambar"),
+):
+    etiquetas_red = dict(zip(("Network.IPAddress", "Network.SubnetMask", "Network.GatewayAddress"), (ip, mascara, puerta)))
+    with patch.object(vpn, "_origen", side_effect=rutas):
+        comprobar(f"VPN: ruta {rutas} reconocida como {esperado}", vpn.estado(etiquetas_red.__getitem__) == esperado)
+
 print("\n%s" % ("TODO CORRECTO" if not fallos else "%d FALLOS" % fallos))
 sys.exit(1 if fallos else 0)
