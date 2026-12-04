@@ -2968,6 +2968,12 @@ def cargar_menu_visual(t, destino, mutacion=False):
     return directorio
 
 
+def solicitar_actualizacion_inicio(pestana, catalogo, seguimiento, carteles):
+    ruta = os.path.join(ADDON.getAddonInfo("path"), "refrescar_inicio.py")
+    xbmc.executebuiltin('RunScript("%s",%s,%d,%d,%d,%d)' %
+                        (ruta, pestana, catalogo, seguimiento, carteles, xbmcgui.getCurrentWindowId()))
+
+
 def abrir_inicio():
     """Pantalla de inicio estilo plataforma. Se cierra el listado vacío y se abre la ventana encima."""
     xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
@@ -2977,7 +2983,7 @@ def abrir_inicio():
                      filtrar_peliculas=peliculas_disponibles,
                      cargar_exploracion=lambda parametros, pagina: resultados_explorar(t, pagina, parametros),
                      cargar_directorio=lambda destino, mutacion=False: cargar_menu_visual(t, destino, mutacion),
-                     refrescar_seguimiento=lambda: refrescar_seguimiento(t), elegir_seguimiento=elegir_desde_seguimiento)
+                     solicitar_actualizacion=solicitar_actualizacion_inicio, elegir_seguimiento=elegir_desde_seguimiento)
     except Exception as e:  # si la pantalla nueva fallase en alguna tele, que no te quedes sin Palantix
         log("Inicio falló, abro el menú clásico: %s" % e)
         xbmc.executebuiltin("Container.Update(%s)" % url(accion="clasico"))

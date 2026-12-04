@@ -70,7 +70,7 @@ def peliculas(perfil):
     return sorted((d for k, d in leer(perfil).items() if k.startswith("p:")), key=lambda d: -d.get("fecha", 0))
 
 
-def con_caratulas(peliculas, t, cache):
+def con_caratulas(peliculas, t, cache, solo_cache=False):
     """Recupera las carátulas que faltan en puntos de reanudación de versiones antiguas."""
     if t is None or all(d.get("poster") for d in peliculas):
         return peliculas
@@ -79,12 +79,14 @@ def con_caratulas(peliculas, t, cache):
         if d.get("poster"):
             return d
         try:
-            ficha, _ = explorar.cargar(t, cache, "movie", {}, sid=int(d["tmdb"]))
+            ficha, _ = explorar.cargar(t, cache, "movie", {}, sid=int(d["tmdb"]), solo_cache=solo_cache)
         except (OSError, ValueError, KeyError, sqlite3.Error):
             return d
         return dict(d, poster=ficha.get("poster_path") or "",
                     fanart=d.get("fanart") or ficha.get("backdrop_path") or "")
 
+    if solo_cache:
+        return list(map(recuperar, peliculas))
     with ThreadPoolExecutor(max_workers=4) as pool:
         return list(pool.map(recuperar, peliculas))
 
