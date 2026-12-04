@@ -386,6 +386,7 @@ class VentanaInicioPrueba:
 
     def getControl(self, i): return self.filas[i]
     def setProperty(self, k, v): self.propiedades[k] = v
+    def getProperty(self, k): return self.propiedades.get(k, "")
     def clearProperty(self, k): self.propiedades.pop(k, None)
     def setFocusId(self, i): self.foco = i
 
@@ -581,5 +582,34 @@ with tempfile.TemporaryDirectory() as cache_listas:
 comprobar("VPN aparece en el lateral solo en Android",
           "VPN" not in [item[0] for item in inicio.menu(url)]
           and "VPN" in [item[0] for item in inicio.menu(url, con_vpn=True)])
+class VentanaInicioSinEspera(VentanaInicioPrueba):
+    def getFocusId(self):
+        return self.foco
+
+    def doModal(self):
+        antes = TFalso.llamadas
+        self.onInit()
+        comprobar("inicio abre sin consultar TMDB con la copia caducada y solicita renovación",
+                  TFalso.llamadas == antes and self.filas[103].getSelectedItem().etiqueta == "Guardada"
+                  and solicitudes_inicio == [("inicio", True, False, False)])
+        inicio.renovar_catalogo(perfil_arranque, t_arranque, "inicio")
+        self.onClick(inicio.CONTROL_RENOVAR)
+        comprobar("inicio incorpora el catálogo nuevo sin cambiar de pantalla ni perder el foco",
+                  self.filas[103].getSelectedItem().etiqueta != "Guardada" and self.foco == 103
+                  and solicitudes_inicio == [("inicio", True, False, False)])
+
+
+with tempfile.TemporaryDirectory() as perfil_arranque:
+    t_arranque = TFalso()
+    solicitudes_inicio = []
+    with open(os.path.join(perfil_arranque, "inicio_cache.json"), "w", encoding="utf-8") as f:
+        json.dump({"idioma": t_arranque.idioma, "region": t_arranque.region, "fecha": 0,
+                   "datos": {"tendencias": [{"id": 123, "title": "Guardada"}]}}, f)
+    gui_generos.WindowXML = VentanaInicioSinEspera
+    with patch.dict(sys.modules, {"xbmcgui": gui_generos,
+                                  "xbmc": types.SimpleNamespace(getCondVisibility=lambda c: False)}):
+        inicio.abrir(addon_generos, perfil_arranque, t_arranque, url,
+                     solicitar_actualizacion=lambda *a: solicitudes_inicio.append(a))
+
 print("\n%s" % ("TODO CORRECTO" if not fallos else "%d FALLOS" % fallos))
 sys.exit(1 if fallos else 0)

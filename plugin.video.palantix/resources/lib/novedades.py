@@ -7,6 +7,7 @@ el servicio lo refresca solo y avisa cuando aparece un capítulo nuevo.
 """
 import json
 import os
+import tempfile
 import time
 
 from . import seguimiento
@@ -38,8 +39,15 @@ def leer(perfil):
 
 def _guardar(perfil, datos):
     os.makedirs(perfil, exist_ok=True)
-    with open(_ruta(perfil), "w", encoding="utf-8") as f:
-        json.dump(datos, f, ensure_ascii=False)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=perfil, delete=False) as f:
+        try:
+            json.dump(datos, f, ensure_ascii=False)
+            f.close()
+            os.replace(f.name, _ruta(perfil))
+        finally:
+            if os.path.exists(f.name):
+                os.remove(f.name)
+
 
 
 def estado(t, sid, s, e, fecha_visto, historial=None, *, serie=None, detalle=True, anterior=None):

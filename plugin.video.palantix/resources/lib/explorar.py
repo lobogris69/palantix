@@ -158,13 +158,19 @@ def seguidas(t, carpeta, series, genero, orden, pagina):
             "total_pages": max(1, (len(resultados) + limite - 1) // limite)}
 
 
-def cargar(t, carpeta, tipo, opciones, sid=None, solicitar=None):
+def cargar(t, carpeta, tipo, opciones, sid=None, solicitar=None, solo_cache=False):
     clave = json.dumps([t.idioma, t.region, tipo, opciones, sid], sort_keys=True)
+    ruta = os.path.join(carpeta, "explorar.sqlite")
+    if solo_cache and not os.path.isfile(ruta):
+        return {}, False
     os.makedirs(carpeta, exist_ok=True)
-    with closing(sqlite3.connect(os.path.join(carpeta, "explorar.sqlite"))) as db:
-        with db:
-            db.execute("CREATE TABLE IF NOT EXISTS paginas (clave TEXT PRIMARY KEY, fecha REAL, datos TEXT)")
+    with closing(sqlite3.connect(ruta, timeout=0 if solo_cache else 5)) as db:
+        if not solo_cache:
+            with db:
+                db.execute("CREATE TABLE IF NOT EXISTS paginas (clave TEXT PRIMARY KEY, fecha REAL, datos TEXT)")
         fila = db.execute("SELECT fecha, datos FROM paginas WHERE clave=?", (clave,)).fetchone()
+        if solo_cache:
+            return (json.loads(fila[1]) if fila else {}), bool(fila)
         ahora = time.time()
         if fila and ahora - fila[0] < 900:
             return json.loads(fila[1]), False

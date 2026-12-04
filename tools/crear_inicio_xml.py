@@ -234,6 +234,7 @@ def xml():
             <onleft>%(menu)d</onleft>
             %(filas)s
         </control>
+        <control type="button" id="220"><visible>false</visible></control>
         <!-- menú lateral fijo -->
         <control type="group">
             <control type="image"><width>365</width><height>1080</height><texture colordiffuse="FF121B2A">blanco.png</texture></control>

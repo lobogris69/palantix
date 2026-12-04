@@ -531,13 +531,17 @@ with patch.dict(REGISTRO, {"select": 0}), \
               "market://details?id=ch.protonvpn.android" in r["builtin"][-1])
 
 catalogo_actualizacion = b'<addons><addon id="plugin.video.palantix" version="9.0.0"/></addons>'
+addon_actualizacion = sys.modules["xbmcaddon"].Addon()
+addon_actualizacion.getAddonInfo = lambda clave: "0.6.61" if clave == "version" else TMP
 with patch.object(kodi, "getCondVisibility", lambda c: c == "System.Platform.Android"), \
+        patch.object(sys.modules["xbmcaddon"], "Addon", return_value=addon_actualizacion), \
         patch("urllib.request.urlopen", return_value=BytesIO(catalogo_actualizacion)):
     antes = len(REGISTRO["builtin"])
     r = abrir("?accion=actualizar")
     comprobar("Android: una versión nueva se instala desde la ficha de Kodi",
               "Pulsa Actualizar o Versiones" in r["dialogos"][-1][1]
               and "UpdateAddonRepos" not in r["builtin"][antes:])
+
 
 r = abrir("?accion=mi_espacio")
 comprobar("Mi espacio conserva historial, favoritas y listas", {"Historial de vistos", "Favoritas", "Mis listas"} <= {i[0] for i in r["items"]})

@@ -5,6 +5,7 @@ Cada elemento lleva en propiedades qué hacer al pulsarlo: tipo «reproducir» (
 """
 import json
 import os
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qsl
@@ -41,6 +42,7 @@ PESTANAS = {
 }
 NOMBRE_PESTANA = {"inicio": "", "peliculas": "Películas", "series": "Series"}
 CACHE_SEG = 3600
+CONTROL_RENOVAR = 220
 
 
 def _img(ruta, tam="w500"):
@@ -88,34 +90,69 @@ def elemento_serie(s, url, seguidas=(), nov=None):
                                           original=s.get("original_name", ""), anio=_anio(s.get("first_air_date")))}
 
 
-def _tmdb_cache(perfil, t):
-    """Listados de TMDB para el inicio, en paralelo y guardados 1 hora (abre al instante)."""
-    ruta = os.path.join(perfil, "inicio_cache.json")
-    region = t.region
+def _ruta_catalogo(perfil, pestana):
+    nombre = "inicio_cache.json" if pestana == "inicio" else "inicio_%s.json" % pestana
+    return os.path.join(perfil, nombre)
+
+
+def _leer_catalogo(perfil, t, pestana):
     try:
-        with open(ruta, encoding="utf-8") as f:
-            c = json.load(f)
-        if (time.time() - c.get("fecha", 0) < CACHE_SEG and c.get("idioma") == t.idioma
-                and c.get("region") == region and "capitulos_recientes" in c["datos"]):
-            return c["datos"]
-    except (OSError, ValueError, KeyError):
-        pass
-    tareas = {"tendencias": t.tendencias, "series": t.s_tendencias,
-              "valoradas": t.mejor_valoradas, "streaming": t.novedades_streaming,
-              "capitulos_recientes": t.s_capitulos_recientes}
-    with ThreadPoolExecutor(max_workers=len(tareas)) as pool:
-        futuros = {k: pool.submit(f, 1) for k, f in tareas.items()}
-    datos = {}
-    for k, fut in futuros.items():
-        try:
-            datos[k] = fut.result().get("results", [])[:20]
-        except Exception:
-            datos[k] = []
-    if any(datos.values()):
+        with open(_ruta_catalogo(perfil, pestana), encoding="utf-8") as f:
+            copia = json.load(f)
+        if copia.get("idioma") != t.idioma or copia.get("region", t.region) != t.region:
+            return {}, 0
+        datos = copia["datos"]
+        if not isinstance(datos, dict):
+            return {}, 0
+        if pestana != "inicio":
+            datos = {int(k): v for k, v in datos.items()}
+        return datos, float(copia.get("fecha", 0))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}, 0
+
+
+def catalogo_vigente(perfil, t, pestana):
+    _, fecha = _leer_catalogo(perfil, t, pestana)
+    return time.time() - fecha < CACHE_SEG
+
+
+def _catalogo(perfil, t, pestana, solo_cache=False):
+    datos, fecha = _leer_catalogo(perfil, t, pestana)
+    if solo_cache or time.time() - fecha < CACHE_SEG:
+        return datos
+    if pestana == "inicio":
+        tareas = {"tendencias": t.tendencias, "series": t.s_tendencias,
+                  "valoradas": t.mejor_valoradas, "streaming": t.novedades_streaming,
+                  "capitulos_recientes": t.s_capitulos_recientes}
+        consultar = lambda metodo: metodo(1)
+    else:
+        tareas = {fid: que for fid, _, que in PESTANAS[pestana]}
+        consultar = lambda que: _pedir(t, que)
+    renovados = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futuros = {k: pool.submit(consultar, v) for k, v in tareas.items()}
+        for k, futuro in futuros.items():
+            try:
+                renovados[k] = futuro.result().get("results", [])[:20]
+            except Exception:
+                continue
+    if renovados:
+        datos.update(renovados)
         os.makedirs(perfil, exist_ok=True)
-        with open(ruta, "w", encoding="utf-8") as f:
-            json.dump({"fecha": time.time(), "idioma": t.idioma, "region": region, "datos": datos}, f)
+        ruta = _ruta_catalogo(perfil, pestana)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=perfil, delete=False) as f:
+            try:
+                json.dump({"fecha": time.time(), "idioma": t.idioma, "region": t.region, "datos": datos}, f)
+                f.close()
+                os.replace(f.name, ruta)
+            finally:
+                if os.path.exists(f.name):
+                    os.remove(f.name)
     return datos
+
+
+def renovar_catalogo(perfil, t, pestana):
+    _catalogo(perfil, t, pestana)
 
 
 def _pedir(t, que):
@@ -127,33 +164,10 @@ def _pedir(t, que):
     return t.s_por_genero(arg, 1)
 
 
-def datos_pestana(perfil, t, url, pestana, filtrar_peliculas=lambda pelis: pelis):
-    """{fila: elementos} de la pestaña Películas o Series (en paralelo y guardado 1 hora)."""
+def datos_pestana(perfil, t, url, pestana, filtrar_peliculas=lambda pelis: pelis, solo_cache=False):
+    """{fila: elementos} de la pestaña Películas o Series."""
     filas = PESTANAS[pestana]
-    ruta = os.path.join(perfil, "inicio_%s.json" % pestana)
-    crudo = None
-    try:
-        with open(ruta, encoding="utf-8") as f:
-            c = json.load(f)
-        if time.time() - c.get("fecha", 0) < CACHE_SEG and c.get("idioma") == t.idioma:
-            cache = {int(k): v for k, v in c["datos"].items()}
-            if all(fid in cache for fid, _, _ in filas):
-                crudo = cache
-    except (OSError, ValueError, KeyError):
-        pass
-    if crudo is None:
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            futuros = {fid: pool.submit(_pedir, t, que) for fid, _, que in filas}
-        crudo = {}
-        for fid, fut in futuros.items():
-            try:
-                crudo[fid] = fut.result().get("results", [])[:20]
-            except Exception:
-                crudo[fid] = []
-        if any(crudo.values()):
-            os.makedirs(perfil, exist_ok=True)
-            with open(ruta, "w", encoding="utf-8") as f:
-                json.dump({"fecha": time.time(), "idioma": t.idioma, "datos": crudo}, f)
+    crudo = _catalogo(perfil, t, pestana, solo_cache=solo_cache)
     if pestana == "peliculas":
         visibles = {str(m["id"]) for m in filtrar_peliculas([m for fila in crudo.values() for m in fila])}
         crudo = {fid: [m for m in fila if str(m["id"]) in visibles] for fid, fila in crudo.items()}
@@ -224,7 +238,7 @@ def tarjetas_exploracion(resultados, tipo, url, seguidas, nov):
 
 
 def datos_filas(perfil, t, url, favoritas=(), filtrar_peliculas=lambda pelis: pelis,
-                ocultar_destripes=False, mostrar_catalogo=True):
+                ocultar_destripes=False, mostrar_catalogo=True, solo_cache=False):
     """{id_fila: [elementos]} listos para pintar."""
     filas = {fid: [] for fid, _ in FILAS}
     nov = novedades.leer(perfil)
@@ -232,13 +246,14 @@ def datos_filas(perfil, t, url, favoritas=(), filtrar_peliculas=lambda pelis: pe
 
     # 101 Continuar viendo: películas a medias + siguiente capítulo de las series empezadas
     a_medias = progreso.peliculas(perfil)[:10]
-    tm = _tmdb_cache(perfil, t) if t and mostrar_catalogo else {}
+    tm = _catalogo(perfil, t, "inicio", solo_cache=solo_cache) if t and mostrar_catalogo else {}
     pelis = [m for grupo in ("tendencias", "valoradas", "streaming") for m in tm.get(grupo, [])]
     pelis.extend(favoritas)
     pelis.extend(dict(id=d["tmdb"], title=d["titulo"], original_title=d.get("original"),
                       release_date=str(d.get("anio") or "")) for d in a_medias)
     visibles = {str(m["id"]) for m in filtrar_peliculas(pelis)}
-    a_medias = progreso.con_caratulas([d for d in a_medias if str(d["tmdb"]) in visibles], t, os.path.join(perfil, "cache"))
+    a_medias = progreso.con_caratulas([d for d in a_medias if str(d["tmdb"]) in visibles], t,
+                                     os.path.join(perfil, "cache"), solo_cache=solo_cache)
     for d in a_medias:
         quedan = int((d["total"] - d["pos"]) // 60)
         filas[101].append({
@@ -313,7 +328,7 @@ def menu(url, con_video=False, con_vpn=False):
 
 def abrir(addon, perfil, t, url, favoritas=(), log=print,
           filtrar_peliculas=lambda pelis: pelis, cargar_exploracion=None, cargar_directorio=None,
-          refrescar_seguimiento=None, elegir_seguimiento=None):
+          solicitar_actualizacion=None, elegir_seguimiento=None):
     import xbmc
     import xbmcgui
 
@@ -341,11 +356,14 @@ def abrir(addon, perfil, t, url, favoritas=(), log=print,
             self.setProperty("modo_visual", addon.getSetting("modo_visual"))
             self.setProperty("version", addon.getAddonInfo("version"))
             self.setProperty("fondo_palantix", addon.getAddonInfo("fanart"))
+            self.setProperty("palantix.inicio", "1")
             if getattr(self, "_listo", False):
                 self.actualizar_menu()
                 self.actualizar_progreso()
                 return
             self._listo = True
+            self._actualizaciones = set()
+            self._seguimiento_solicitado = False
             for fid, titulo in FILAS:
                 self.setProperty("fila%d" % fid, titulo)
             self.actualizar_menu()
@@ -381,33 +399,44 @@ def abrir(addon, perfil, t, url, favoritas=(), log=print,
                 opcion.setProperty("activa", "1" if opcion.getProperty("url") == destino else "")
 
         def cargar(self, pestana):
-            """Rellena las filas con la pestaña pedida (Inicio, Películas o Series) sin salir de la pantalla."""
+            """Abre la pestaña con las filas locales y pide la renovación si hace falta."""
             self.pestana = pestana
             self.destino_lateral = None
             self.exploracion = self.directorio = None
             self.niveles = []
             self.setProperty("pestana", NOMBRE_PESTANA[pestana])
             self.resaltar_menu()
-            self.setProperty("estado", "Cargando...")
+            self.pintar_pestana()
+            if solicitar_actualizacion and t and pestana not in self._actualizaciones:
+                catalogo = (pestana != "inicio" or addon.getSetting("inicio_mostrar_catalogo") != "false")
+                catalogo = catalogo and not catalogo_vigente(perfil, t, pestana)
+                actualizar_seguimiento = (not self._seguimiento_solicitado and pestana in ("inicio", "series")
+                                          and novedades.progreso_desactualizado(perfil))
+                carteles = pestana == "inicio" and any(not d.get("poster") for d in progreso.peliculas(perfil)[:10])
+                if catalogo or actualizar_seguimiento or carteles:
+                    self._actualizaciones.add(pestana)
+                    if actualizar_seguimiento:
+                        self._seguimiento_solicitado = True
+                    if catalogo and self.getProperty("estado") == "No hay títulos guardados":
+                        self.setProperty("estado", "Actualizando catálogo…")
+                    solicitar_actualizacion(pestana, catalogo, actualizar_seguimiento, carteles)
+
+        def pintar_pestana(self):
+            pestana = self.pestana
             self.revision_seguimiento = seguimiento.revision_archivo(perfil)
             try:
-                if refrescar_seguimiento and pestana in ("inicio", "series") and novedades.progreso_desactualizado(perfil):
-                    refrescar_seguimiento()
                 if pestana == "inicio":
                     mostrar_catalogo = addon.getSetting("inicio_mostrar_catalogo") != "false"
                     filas = datos_filas(perfil, t, url, favoritas, filtrar_peliculas,
                                         ocultar_destripes=addon.getSetting("series_sin_destripes") == "true",
-                                        mostrar_catalogo=mostrar_catalogo)
-                    if not mostrar_catalogo:
-                        filas[111] = []
+                                        mostrar_catalogo=mostrar_catalogo, solo_cache=True)
                 elif t:
-                    filas = datos_pestana(perfil, t, url, pestana, filtrar_peliculas)
+                    filas = datos_pestana(perfil, t, url, pestana, filtrar_peliculas, solo_cache=True)
                 else:
                     filas = {}
             except Exception as e:
                 log("Pestaña %s: %s" % (pestana, e))
                 filas = {}
-            self.clearProperty("estado")
             if pestana != "inicio" and t:
                 filas[100] = accesos_generos(pestana, url, logo)
                 filas[FILA_ACCIONES] = accesos_catalogo(pestana, url)
@@ -417,7 +446,7 @@ def abrir(addon, perfil, t, url, favoritas=(), log=print,
             if pestana == "inicio" and addon.getSetting("inicio_primero_nuevos") == "true":
                 filas[101], filas[102] = filas.get(102, []), filas.get(101, [])
                 nombres[101], nombres[102] = nombres[102], nombres[101]
-            estado = "No hay títulos para mostrar" if t else "Pon tu clave de TMDB en Ajustes para ver el catálogo"
+            estado = "No hay títulos guardados" if t else "Pon tu clave de TMDB en Ajustes para ver el catálogo"
             self.pintar_filas(filas, nombres, estado)
 
         def pintar_filas(self, filas, nombres, estado="", foco=None):
@@ -694,6 +723,12 @@ def abrir(addon, perfil, t, url, favoritas=(), log=print,
                     self.pagina_genero(pagina)
 
         def onClick(self, control_id):
+            if control_id == CONTROL_RENOVAR:
+                if not self.directorio and not self.exploracion:
+                    posicion = self.posicion()
+                    self.pintar_pestana()
+                    self.restaurar_foco(posicion)
+                return
             if self.actualizar_progreso() and control_id != 200:
                 return
             item = self.getControl(control_id).getSelectedItem()
