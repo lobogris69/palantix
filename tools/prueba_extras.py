@@ -626,5 +626,38 @@ for rutas, ip, mascara, puerta, esperado in (
     with patch.object(vpn, "_origen", side_effect=rutas):
         comprobar(f"VPN: ruta {rutas} reconocida como {esperado}", vpn.estado(etiquetas_red.__getitem__) == esperado)
 
+from resources.lib import audio, etiquetas  # noqa: E402
+from resources.lib.providers import Fuente, Peli  # noqa: E402
+
+with tempfile.TemporaryDirectory() as carpeta_audio:
+    peli_audio = Peli("Ejemplo", tmdb_id=1, tipo="episodio", temporada=1, episodio=2)
+    mal_anunciada = Fuente("Castellano · 4K", "https://ejemplo.invalid/1.mkv")
+    con_audio = Fuente("Multi · 720p", "https://ejemplo.invalid/2.mkv")
+    for fuente, pistas in ((mal_anunciada, [{"language": "eng"}]), (con_audio, [{"language": "es-es"}])):
+        clave = audio.clave_fuente(peli_audio, fuente)
+        audio.guardar_comprobacion(carpeta_audio, clave, audio.comprobar_pistas(pistas))
+    verificadas = audio.leer_comprobaciones(carpeta_audio)
+    ordenadas = etiquetas.ordenar([mal_anunciada, con_audio], idioma="CAST", calidad_primero=True,
+                                  comprobar_audio=lambda f: verificadas.get(audio.clave_fuente(peli_audio, f)))
+    comprobar("la pista comprobada sube por delante del falso castellano anunciado",
+              ordenadas[0][0] == con_audio and ordenadas[0][1]["audio_verificado"]
+              and "Sin español · Verificado" in etiquetas.resumen_fuente(*ordenadas[-1]))
+comprobar("una pista sin metadatos de idioma no se guarda como negativa",
+          audio.comprobar_pistas([{"language": "und"}]) is None)
+
+elecciones = iter((0, 1))
+pistas_kodi = {"audiostreams": [{"index": 3, "language": "eng"}, {"index": 7, "language": "es-es"}],
+               "currentaudiostream": {"index": 3}}
+aplicadas = []
+reproduciendo = types.SimpleNamespace(isPlayingVideo=lambda: True, setAudioStream=aplicadas.append)
+kodi_pistas = types.SimpleNamespace(Player=lambda: reproduciendo,
+                                   executeJSONRPC=lambda _: json.dumps({"result": pistas_kodi}),
+                                   executebuiltin=aplicadas.append)
+gui_pistas = types.SimpleNamespace(Dialog=lambda: types.SimpleNamespace(select=lambda *a, **k: next(elecciones)))
+with patch.dict(sys.modules, {"xbmc": kodi_pistas, "xbmcgui": gui_pistas}):
+    audio.controles_video()
+comprobar("el selector propio cambia a la pista real y devuelve el vídeo a pantalla completa",
+          aplicadas == [7, "ActivateWindow(fullscreenvideo)"])
+
 print("\n%s" % ("TODO CORRECTO" if not fallos else "%d FALLOS" % fallos))
 sys.exit(1 if fallos else 0)

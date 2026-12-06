@@ -21,7 +21,7 @@ _DUAL = re.compile(r"\bdual\b", re.I)
 _MULTI = re.compile(r"\bmulti(?:audio|lenguaje|lingual)?\b", re.I)
 _VO = re.compile(r"\bvo\b|\benglish\b|\beng\b", re.I)
 _NOMBRES_IDIOMA = {"LAT": "Latino", "CAST": "Castellano", "VOSE": "VOSE",
-                   "VO": "Versión original", "DUAL": "Audio dual", "MULTI": "Multiaudio"}
+                   "VO": "Versión original", "DUAL": "Audio dual", "MULTI": "Multiaudio", "ES": "Español"}
 _TAMANO = re.compile(r"(?<!\w)([0-9]+(?:[.,][0-9]+)?)\s*(GiB|MiB|TiB|GB|MB|TB)\b", re.I)
 _UNIDADES = {"gib": "GiB", "mib": "MiB", "tib": "TiB"}
 
@@ -91,11 +91,11 @@ def analizar(*textos):
 
 
 def en_espanol(analisis):
-    return not AUDIO_ES.isdisjoint(analisis["idiomas"])
+    return "ES" in analisis["idiomas"] or not AUDIO_ES.isdisjoint(analisis["idiomas"])
 
 
 def ordenar(fuentes, idioma="", calidad_max="4K", solo_idioma=False,
-            prioridad_idiomas=(), calidad_primero=False):
+            prioridad_idiomas=(), calidad_primero=False, comprobar_audio=None):
     """Ordena todas las fuentes por audio anunciado y calidad."""
     tope = _RANGO.get(calidad_max, 4)
     prioridades_idioma = prioridad_idiomas or ((idioma,) if idioma else ())
@@ -103,14 +103,21 @@ def ordenar(fuentes, idioma="", calidad_max="4K", solo_idioma=False,
     salida = []
     for f in fuentes:
         a = analizar(f.idioma, f.etiqueta, f.calidad, _archivo_url(f.url))
-        if solo_idioma and idioma and idioma not in a["idiomas"]:
+        verificado = comprobar_audio(f) if comprobar_audio else None
+        if verificado is not None:
+            variantes = AUDIO_ES | {"ES"}
+            a["idiomas"] = [*verificado, *(i for i in a["idiomas"] if i not in variantes)]
+            a["audio_verificado"] = bool(verificado)
+        idioma_compatible = idioma in a["idiomas"] or (español_primero and "ES" in a["idiomas"])
+        if solo_idioma and idioma and not idioma_compatible:
             continue
         nota_idioma = next((len(prioridades_idioma) - n for n, codigo in enumerate(prioridades_idioma)
                            if codigo in a["idiomas"]), 0)
         rango = _RANGO.get(a["calidad"], 0 if calidad_primero else 2)
         calidad = (rango <= tope, rango)
         prioridades = (*calidad, nota_idioma) if calidad_primero else (nota_idioma, *calidad)
-        clave = (español_primero and en_espanol(a), "CAM" not in a["extras"], *prioridades,
+        clave = (español_primero and en_espanol(a), "CAM" not in a["extras"],
+                 español_primero and a.get("audio_verificado") is True, *prioridades,
                  "HDR" in a["extras"] or "DV" in a["extras"])
         salida.append((clave, f, a))
     salida.sort(key=lambda x: x[0], reverse=True)
@@ -128,11 +135,16 @@ def texto_etiquetas(a):
 def resumen_fuente(fuente, analisis):
     """Datos breves para la primera línea del selector de Kodi."""
     texto = _texto_audio(unquote(" · ".join((fuente.idioma, fuente.etiqueta, _archivo_url(fuente.url)))))
-    idiomas = ["Español" if i == "CAST" and not _CAST_EXPLICITO.search(texto) else _NOMBRES_IDIOMA[i]
-               for i in analisis["idiomas"]]
+    verificado = analisis.get("audio_verificado")
+    idiomas = ["Español" if i == "CAST" and verificado is None and not _CAST_EXPLICITO.search(texto)
+               else _NOMBRES_IDIOMA[i] for i in analisis["idiomas"]]
     tamano = _TAMANO.search(fuente.etiqueta)
     peso = "%s %s" % (tamano[1], _UNIDADES.get(tamano[2].lower(), tamano[2].upper())) if tamano else ""
     audio = " / ".join(idiomas) or "Idioma sin indicar"
+    if verificado is False:
+        audio = "Sin español · Verificado"
+    elif en_espanol(analisis):
+        audio += " " + ("verificado" if verificado else "anunciado")
     return " · ".join(filter(None, (audio, analisis["calidad"], formato_video(fuente.url, fuente.etiqueta), peso)))
 
 

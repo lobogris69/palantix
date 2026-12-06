@@ -15,7 +15,7 @@ import xbmcplugin
 import xbmcvfs
 
 from resources.lib import ajustes_serie, avisos_fuentes, perfiles_casa, cuadricula_tv, deportes, disponibilidad, epg, etiquetas, explorar, fuentes_catalogo, listas, preferencias_copia
-from resources.lib import actualizar, debrid, historial, inicio, menu_visual, mislistas, novedades, progreso, seguimiento, subtitulos, trakt, tv
+from resources.lib import actualizar, audio, debrid, historial, inicio, menu_visual, mislistas, novedades, progreso, seguimiento, subtitulos, trakt, tv
 from resources.lib import tmdb as tmdb_mod
 from resources.lib.providers import Peli
 from resources.lib.providers import cine_libre
@@ -270,8 +270,15 @@ def resolver(enlace, avisar=True, elegir=_elegir_fichero, privada=False):
         if servicios and (enlace.startswith("magnet:") or any(s.admite(enlace) for s in servicios)):
             progreso = xbmcgui.DialogProgress()
             progreso.create("Palantix", "Pidiendo el enlace al servicio Debrid...")
-        return debrid.resolver(enlace, servicios, elegir=elegir,
-                               cancelado=progreso.iscanceled if progreso else (lambda: False),
+        def elegir_sin_barra(videos):
+            nonlocal progreso
+            if progreso:
+                progreso.close()
+                progreso = None
+            return elegir(videos)
+
+        return debrid.resolver(enlace, servicios, elegir=elegir_sin_barra,
+                               cancelado=lambda: bool(progreso and progreso.iscanceled()),
                                log=opciones["log"])
     except (debrid.DebridError, debrid.NoListo) as e:
         if not privada:
@@ -647,6 +654,8 @@ def menu():
     carpeta("Películas", url(accion="m_peliculas"), "DefaultMovies.png")
     carpeta("Series", url(accion="m_series"), "DefaultTVShows.png")
     carpeta("Volver al vídeo", url(accion="volver_video"), "DefaultVideo.png")
+    if xbmc.getCondVisibility("Player.HasVideo"):
+        carpeta("Audio y subtítulos", url(accion="controles_video"), "DefaultVideo.png")
     a_medias = len(progreso.peliculas(PERFIL))
     carpeta("Continuar viendo películas" + ("  " + color("(%d)" % a_medias, AZUL) if a_medias else ""),
             url(accion="a_medias"), "DefaultInProgressShows.png")
@@ -689,6 +698,8 @@ def menu_mi_espacio():
         ("Historial de vistos", "historial_vistos", "DefaultRecentlyAddedMovies.png"),
         ("Mis listas", "listas", "DefaultPlaylist.png"),
     ]
+    if xbmc.getCondVisibility("Player.HasVideo"):
+        opciones.insert(0, ("Audio y subtítulos", "controles_video", "DefaultVideo.png"))
     if servicio_por_id("trakt").encendido():
         opciones.append(("Trakt", "trakt", "DefaultAddonService.png"))
     for titulo, accion, icono in opciones:
@@ -2622,16 +2633,18 @@ def reproducir():
     subs_serie = ""
     if episodio:
         try:
-            audio, subs_serie = ajustes_serie.leer(PERFIL, peli.tmdb_id)
-            if audio:
-                pref["idioma"] = audio
-                pref["prioridad_idiomas"] = (audio,)
+            audio_serie, subs_serie = ajustes_serie.leer(PERFIL, peli.tmdb_id)
+            if audio_serie:
+                pref["idioma"] = audio_serie
+                pref["prioridad_idiomas"] = (audio_serie,)
         except (OSError, sqlite3.Error):
             log("No se pudieron recuperar las preferencias de la serie")
     excluidas = PARAMS.get("reintentar", "").split(",")[:12]
+    comprobadas = audio.leer_comprobaciones(CACHE)
 
     def ordenar(fuentes):
-        return [(f, a) for f, a in etiquetas.ordenar(fuentes, **pref)
+        return [(f, a) for f, a in etiquetas.ordenar(
+                    fuentes, comprobar_audio=lambda f: comprobadas.get(audio.clave_fuente(peli, f)), **pref)
                 if sha256(f.url.encode()).hexdigest()[:16] not in excluidas]
 
     resultado = buscar_para_reproducir(peli, nombre, ordenar, español_primero=pref["idioma"] in etiquetas.AUDIO_ES)
@@ -2669,12 +2682,16 @@ def reproducir():
     elif fallos:
         aviso("Algunas fuentes fallaron. Se muestran las disponibles.")
     for f, a, ultima in elegir_fuentes(ordenadas, titulo_selector, automatico, estado_busqueda):
+        clave_audio = audio.clave_fuente(peli, f)
+
         def elegir(videos):
+            nonlocal clave_audio
             if f.archivo:
                 coincidencias = [n for n, v in enumerate(videos)
                                  if v[0].replace("\\", "/").rsplit("/", 1)[-1] == f.archivo]
                 if len(coincidencias) == 1:
                     return coincidencias[0]
+            clave_audio = ""  # un paquete puede contener versiones distintas del mismo capítulo
             return _elegir_fichero(videos)
 
         ruta = resolver(f.url, avisar=ultima or not automatico, elegir=elegir, privada=f.privada)
@@ -2712,7 +2729,8 @@ def reproducir():
                             e=peli.episodio, titulo=peli.titulo, original=peli.titulo_original,
                             anio=peli.anio, capitulo=titulo_capitulo, elegir=1, desde=int(desde), reintentar=",".join(intentos),
                             poster=PARAMS.get("poster", ""), fondo=PARAMS.get("fondo", ""))
-        avisar_al_servicio(peli, prioridad_audio, reintento)
+        avisar_al_servicio(peli, prioridad_audio, reintento, clave_audio,
+                           etiquetas.en_espanol(a) and a.get("audio_verificado") is None)
         return xbmcplugin.setResolvedUrl(HANDLE, True, li)
     no_reproducir()
 
@@ -2746,13 +2764,14 @@ def poner_subtitulos(peli, analisis, pref, preferencia_serie=""):
     return None
 
 
-def avisar_al_servicio(peli, prioridad_audio=(), reintento=""):
+def avisar_al_servicio(peli, prioridad_audio=(), reintento="", clave_audio="", anuncia_espanol=False):
     """Deja en la ventana principal qué va a sonar y cuál es el siguiente capítulo (lo lee service.py)."""
     ventana = xbmcgui.Window(10000)
     meta = {"tipo": peli.tipo, "tmdb": peli.tmdb_id, "s": peli.temporada, "e": peli.episodio,
             "titulo": peli.titulo, "original": peli.titulo_original, "anio": peli.anio,
             "poster": PARAMS.get("poster", ""), "fanart": PARAMS.get("fondo", ""),
-            "prioridad_audio": prioridad_audio, "reintento": reintento, "inicio_solicitado": time.time()}
+            "prioridad_audio": prioridad_audio, "clave_audio": clave_audio, "anuncia_espanol": anuncia_espanol,
+            "reintento": reintento, "inicio_solicitado": time.time()}
     ventana.setProperty("palantix.meta", json.dumps(meta))
     ventana.clearProperty("palantix.siguiente")
     if peli.tipo != "episodio" or ADDON.getSetting("siguiente_activo") == "false":
@@ -2785,6 +2804,7 @@ SIN_TMDB = {
     "m_series": menu_series,
     "s_novedades": menu_novedades_series,
     "volver_video": volver_al_video,
+    "controles_video": audio.controles_video,
     "reproducir": reproducir,
     "reproducir_directo": reproducir_directo,
     "vincular": vincular,

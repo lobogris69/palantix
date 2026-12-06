@@ -100,5 +100,5 @@ def hace_falta(modo, idiomas_fuente, idioma_pref):
     if modo == 0:
         return False
     if idioma_pref in ("CAST", "LAT"):
-        return not ({"CAST", "LAT", "DUAL", "MULTI"} & set(idiomas_fuente))
+        return not ({"CAST", "LAT", "ES"} & set(idiomas_fuente))
     return "VOSE" not in idiomas_fuente  # con preferencia VO/VOSE: subtítulos si no los trae ya

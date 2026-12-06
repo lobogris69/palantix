@@ -159,7 +159,7 @@ def mostrar_boton(addon, segundos=10):
     import xbmc
     import xbmcgui
 
-    if not puede_mostrar_aviso(xbmc):
+    if xbmc.getCondVisibility("System.Platform.Android") or not puede_mostrar_aviso(xbmc):
         return False
 
     class Boton(xbmcgui.WindowXMLDialog):

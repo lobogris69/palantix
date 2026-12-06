@@ -817,7 +817,7 @@ with patch.dict(AJUSTES, {"prov_stremio": "true", "stremio_1": "https://lento.in
             comprobar("capítulo: espera al proveedor en español y lo pone primero aunque Multi llegue antes en 4K",
                       r["resuelto"] == (True, "https://ejemplo.invalid/lenta.mp4")
                       and "Resultados parciales" not in r["selector"][0]
-                      and r["selector"][1][0].label == "Castellano · 720p · MP4")
+                      and r["selector"][1][0].label == "Castellano anunciado · 720p · MP4")
     finally:
         terminar_fuente.set()
         fuente_rapida, fuente_lenta = datos_rapidos, datos_lentos
@@ -838,8 +838,8 @@ comprobar("capítulo: identifica la serie, el número, el título y el estado an
           identidad == "1x02 · Ficción" and confirmacion[0].label2 == "Dos · Pendiente"
           and titulo_selector.startswith("1x02 · Ficción · Pendiente"))
 comprobar("la primera línea de las opciones distingue castellano y latino",
-          opciones[1].label == "Castellano · 4K · MKV" and
-          any(op.label == "Latino · 1080p · MKV" for op in opciones))
+          opciones[1].label == "Castellano anunciado · 4K · MKV" and
+          any(op.label == "Latino anunciado · 1080p · MKV" for op in opciones))
 from resources.lib import progreso as progreso_capitulos  # noqa: E402
 en_curso = {"tipo": "episodio", "tmdb": 100, "s": 1, "e": 2, "titulo": "Ficción"}
 progreso_capitulos.apuntar(TMP, en_curso, 170, 2700)
@@ -892,7 +892,7 @@ fuente_stream = Stremio._fuente({
     "url": "https://ejemplo.invalid/video.mkv",
 }, "Proveedor de prueba")
 comprobar("idioma y tamaño de Stremio se extraen aunque estén al final de la descripción",
-          et.resumen_fuente(fuente_stream, et.analizar(fuente_stream.etiqueta)) == "Español · 4K · MKV · 19.33 GB")
+          et.resumen_fuente(fuente_stream, et.analizar(fuente_stream.etiqueta)) == "Español anunciado · 4K · MKV · 19.33 GB")
 pruebas_idioma = (
     ({"description": "MULTI 4K\nAudio: English, French\nSubtitles: Spanish, German"}, False),
     ({"title": "Multi 4K Spanish Subs", "url": "https://ejemplo.invalid/video.mkv?language=spanish"}, False),
