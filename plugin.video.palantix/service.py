@@ -47,6 +47,7 @@ class Reproductor(xbmc.Player):
         self.reintento = ""
         self.error_pendiente = None
         self.ofrecido = False
+        self.intentos_audio = 0
         self.ganchos = []  # módulos opcionales: objetos con al_empezar/al_avanzar/al_parar
         try:
             from resources.lib import ganchos
@@ -66,26 +67,37 @@ class Reproductor(xbmc.Player):
         VENTANA.clearProperty("palantix.siguiente")
         if self.meta:
             log("Reproduciendo %s" % self.meta.get("titulo"))
-            self.elegir_audio(self.meta.get("prioridad_audio", ()))
+            self.intentos_audio = 3
             self._gancho("al_empezar", self.meta, self)
 
-    def elegir_audio(self, prioridad):
-        if not prioridad or prioridad[0] not in {"LAT", "CAST"}:
-            return
-        from resources.lib.audio import pista_preferida
+    def comprobar_audio(self):
+        from resources.lib import audio, intro
 
-        try:
-            peticion = {"jsonrpc": "2.0", "id": 1, "method": "Player.GetProperties",
-                        "params": {"playerid": 1, "properties": ["audiostreams", "currentaudiostream"]}}
-            respuesta = json.loads(xbmc.executeJSONRPC(json.dumps(peticion))).get("result", {})
-            if not isinstance(respuesta, dict):
-                return
-            actual = (respuesta.get("currentaudiostream") or {}).get("index")
-            pista = pista_preferida(respuesta.get("audiostreams", []), prioridad, actual)
-            if pista is not None and pista != actual:
+        self.intentos_audio -= 1
+        datos = audio.propiedades(xbmc)
+        pistas = datos.get("audiostreams") or []
+        variantes = audio.comprobar_pistas(pistas)
+        if variantes is None or (not variantes and self.intentos_audio):
+            return
+        self.intentos_audio = 0
+        prioridad = self.meta.get("prioridad_audio") or ()
+        actual = (datos.get("currentaudiostream") or {}).get("index")
+        pista = audio.pista_preferida(pistas, prioridad, actual)
+        if (pista is not None and pista != actual and not xbmc.getCondVisibility(intro.CONTROLES_KODI)
+                and not xbmc.getCondVisibility("System.HasActiveModalDialog")):
+            try:
                 self.setAudioStream(pista)
-        except (RuntimeError, ValueError, TypeError, KeyError):
-            log("Kodi no pudo aplicar el idioma de audio preferido")
+            except RuntimeError:
+                log("Kodi no pudo aplicar el idioma de audio preferido")
+        clave = self.meta.get("clave_audio")
+        if clave:
+            import xbmcvfs
+
+            perfil = xbmcvfs.translatePath(xbmcaddon.Addon().getAddonInfo("profile"))
+            audio.guardar_comprobacion(os.path.join(perfil, "cache"), clave, variantes)
+        if not variantes and self.meta.get("anuncia_espanol"):
+            xbmcgui.Dialog().notification(
+                "Audio de la fuente", "Kodi no detectó ninguna pista en español.", xbmcgui.NOTIFICATION_INFO, 5000)
 
     def onPlayBackError(self):
         solicitud = propiedad_json("palantix.meta") or {}
@@ -122,6 +134,7 @@ class Reproductor(xbmc.Player):
     def _fin(self, terminado):
         meta, self.meta = self.meta, None
         self.siguiente = None
+        self.intentos_audio = 0
         if meta:
             self._gancho("al_parar", meta, self, terminado)
             self._gancho("al_valorar", meta, self)
@@ -144,6 +157,8 @@ class Reproductor(xbmc.Player):
                 xbmc.executebuiltin(comando_reproducir(destino))
         if not self.meta or not self.isPlayingVideo():
             return
+        if self.intentos_audio:
+            self.comprobar_audio()
         try:
             total, actual = self.getTotalTime(), self.getTime()
         except RuntimeError:
@@ -167,16 +182,28 @@ class Reproductor(xbmc.Player):
 
         sig = self.siguiente
         espera = max(3, min(10, int(quedan) - 2))
-        dlg = xbmcgui.DialogProgress()
-        dlg.create("Siguiente capítulo", "%s\nEmpieza en %d s. Pulsa Cancelar para terminar de ver este." % (sig["etiqueta"], espera))
-        for i in range(espera * 10):
-            if dlg.iscanceled() or not self.isPlayingVideo() or controles_en_uso(xbmc):
-                dlg.close()
-                return
-            dlg.update(int(100 * i / (espera * 10)),
-                       "%s\nEmpieza en %d s. Pulsa Cancelar para terminar de ver este." % (sig["etiqueta"], espera - i // 10))
-            xbmc.sleep(100)
-        dlg.close()
+        android = xbmc.getCondVisibility("System.Platform.Android")
+        if android:
+            dlg = xbmcgui.DialogProgressBG()
+            instruccion = "Abre los controles de Kodi para cancelar."
+        else:
+            dlg = xbmcgui.DialogProgress()
+            instruccion = "Pulsa Cancelar para terminar de ver este."
+        dlg.create("Siguiente capítulo", "%s · %s" % (sig["etiqueta"], instruccion))
+        try:
+            for i in range(espera * 10):
+                if ((not android and dlg.iscanceled()) or not self.isPlayingVideo()
+                        or controles_en_uso(xbmc)):
+                    return
+                texto = "%s · %d s. %s" % (sig["etiqueta"], espera - i // 10, instruccion)
+                porcentaje = 100 * i // (espera * 10)
+                if android:
+                    dlg.update(porcentaje, "Siguiente capítulo", texto)
+                else:
+                    dlg.update(porcentaje, texto)
+                xbmc.sleep(100)
+        finally:
+            dlg.close()
         log("Siguiente capítulo: %s" % sig["etiqueta"])
         xbmc.executebuiltin(comando_reproducir(sig["url"]))
 
