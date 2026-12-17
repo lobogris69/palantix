@@ -38,6 +38,14 @@ def _texto(valor, multilinea=False):
     return " ".join(limpio.split())[:240]
 
 
+def normalizar_manifiesto(valor):
+    """Stremio comparte sus manifiestos como enlaces HTTPS o stremio://."""
+    valor = (valor or "").strip()
+    if valor.lower().startswith("stremio://"):
+        return "https://" + valor[len("stremio://"):]
+    return valor
+
+
 class PausaPelis(OSError):
     def __init__(self, segundos, del_proveedor=False):
         minutos = max(1, int((segundos + 59) // 60))
@@ -67,7 +75,7 @@ class Stremio(Proveedor):
 
     def __init__(self, manifiesto, numero, log=print, fallo=lambda proveedor: None, cache=None, segundo_plano=False,
                  estado=lambda mensaje: None):
-        self.manifiesto = manifiesto
+        self.manifiesto = normalizar_manifiesto(manifiesto)
         self.nombre = "Stremio %d" % numero
         self.log = log
         self.fallo = fallo

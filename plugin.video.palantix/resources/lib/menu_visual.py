@@ -24,6 +24,7 @@ TITULOS = {
     "donde_ver": "Dónde ver", "seguir": "Series en seguimiento", "trakt_pend": "Pendientes de Trakt",
     "trakt_lista": "Lista de Trakt", "generos": "Géneros", "s_generos": "Géneros de series",
     "genero": "Películas", "s_genero": "Series", "buscar": "Buscar películas", "s_buscar": "Buscar series",
+    "catalogos_stremio": "Listas de Stremio", "catalogo_stremio_ficha": "Ficha",
     "temporadas": "Temporadas", "capitulos": "Capítulos",
 }
 DIALOGOS = {

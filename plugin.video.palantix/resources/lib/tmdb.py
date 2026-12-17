@@ -144,6 +144,11 @@ class TMDB:
     def imdb_id(self, tmdb_id, tipo="movie"):
         return self._get("/%s/%s/external_ids" % (tipo, tmdb_id)).get("imdb_id") or ""
 
+    def desde_imdb(self, imdb_id, tipo):
+        campo = "tv_results" if tipo == "tv" else "movie_results"
+        datos = self._get("/find/" + imdb_id, external_source="imdb_id").get(campo, [])
+        return datos[0] if datos else {}
+
     # --- Series ---------------------------------------------------------
     def s_tendencias(self, page=1):
         return self._get("/trending/tv/week", page=page)

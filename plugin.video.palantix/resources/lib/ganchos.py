@@ -17,7 +17,7 @@ def registrar(clase):
 
 
 def cargar(log=print):
-    for modulo in ("seguimiento", "progreso", "historial", "trakt", "intro"):  # si un módulo no existe o falla, se sigue sin él
+    for modulo in ("seguimiento", "progreso", "historial", "trakt", "simkl", "intro"):  # si un módulo no existe o falla, se sigue sin él
         try:
             __import__("resources.lib." + modulo)
         except Exception as e:

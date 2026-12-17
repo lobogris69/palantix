@@ -204,6 +204,30 @@ Las casillas vacías se omiten en la búsqueda. Guarda tus manifiestos privados
 en Kodi y usa estas fuentes solo para contenido que tengas autorización para
 reproducir.
 
+## Usar la configuración de Stremio en Palantix
+
+- En **Ajustes → Integraciones**, pega el **manifiesto de instalación** de tu AIOMetadata.
+  Admite el enlace `stremio://` que genera el configurador y el manifiesto HTTPS.
+  En **Películas** y **Series** aparece **Listas de Stremio**. Inicio carga en segundo plano
+  la fila **Up Next** de Simkl y hasta dos listas de MDBList, si las activaste en ese perfil.
+  Los títulos se identifican con IMDb o TMDB y al abrirlos usan las fichas y la reproducción de Palantix.
+- Para registrar en Simkl lo que ves en Kodi, añade en **Integraciones** el Client ID de una
+  aplicación propia de [Simkl OAuth 2](https://simkl.com/settings/developer/) y pulsa **Vincular Simkl con un
+  código en pantalla**. Usa la misma cuenta que vinculaste en AIOMetadata. Palantix envía los
+  títulos que Kodi da por vistos. La fila Up Next se lee del catálogo de AIOMetadata.
+- Para enviar los títulos vistos también a **MDBList**, activa su ajuste en **Integraciones**
+  y añade la clave API de la misma cuenta que vinculaste en AIOMetadata.
+- En **Ajustes → Fuentes**, puedes pegar tus manifiestos de **Torrentio (1)**,
+  **AIOStreams (5)** y **PeLis (10)**. Activa **Buscar fuentes en complementos de Stremio**.
+  Deja vacías las entradas independientes que ya agrupaste en AIOStreams si quieres evitar
+  consultas duplicadas. Las cuentas Debrid se siguen gestionando desde **Servicios Debrid**.
+- En **Ajustes → Subtítulos**, pega el manifiesto de subtítulos de Stremio que genere **SubDL**.
+  Palantix lo prueba cuando OpenSubtitles no ofrece una pista utilizable. Si activas **Según el audio real**,
+  intenta mostrar solo pistas marcadas como forzadas con el audio en español y subtítulos normales con otro audio.
+  Las preferencias guardadas para cada serie tienen prioridad.
+- Introduce los manifiestos privados en los ajustes de tu Kodi. Pueden contener acceso personal
+  a los catálogos y servicios de la cuenta.
+
 ## Formato de una lista
 JSON:
 ```json

@@ -659,5 +659,52 @@ with patch.dict(sys.modules, {"xbmc": kodi_pistas, "xbmcgui": gui_pistas}):
 comprobar("el selector propio cambia a la pista real y devuelve el vídeo a pantalla completa",
           aplicadas == [7, "ActivateWindow(fullscreenvideo)"])
 
+# Formatos de los complementos que usa la guía de Dani.
+from resources.lib import catalogos_stremio, http, simkl, subtitulos  # noqa: E402
+
+manifiesto_guiado = {"resources": ["catalog", "meta"], "catalogs": [
+    {"type": "series", "id": "simkl.upnext", "name": "Siguiente episodio", "extraSupported": ["skip"]},
+    {"type": "movie", "id": "mdblist.123", "name": "Estrenos digitales"},
+    {"type": "series", "id": "mdblist.456", "name": "Episodios recién emitidos"},
+    {"type": "movie", "id": "search", "name": "Buscar", "extra": [{"name": "search", "isRequired": True}]},
+]}
+serie_guiada = {"type": "series", "id": "simkl_upnext_tt123_S1E4", "name": "Ejemplo - S1E4",
+                "behaviorHints": {"defaultVideoId": "tt123:1:4"},
+                "poster": "https://ejemplo.invalid/miniatura.jpg"}
+with tempfile.TemporaryDirectory() as perfil_guiado:
+    def pedir_catalogos(enlace, **_):
+        if enlace.endswith("/manifest.json"):
+            return manifiesto_guiado
+        if "/simkl.upnext" in enlace:
+            return {"metas": [serie_guiada]}
+        return {"metas": []}
+
+    origen_guiado = "stremio://ejemplo.invalid/perfil/manifest.json"
+    cliente_guiado = catalogos_stremio.CatalogosStremio(origen_guiado)
+    with patch.object(http, "get_json", side_effect=pedir_catalogos) as peticion:
+        nombre, filas, siguiente = cliente_guiado.pagina("series", "simkl.upnext", 20)
+        comprobar("guía: enlace stremio, paginación skip y siguiente capítulo de Simkl",
+                  (nombre, filas[0]["id"], filas[0]["episodio"], siguiente) ==
+                  ("Siguiente episodio", "tt123", 4, 21)
+                  and "/skip=20.json" in peticion.call_args.args[0])
+        catalogos_stremio.renovar_inicio(perfil_guiado, origen_guiado)
+    filas, fecha = catalogos_stremio.leer_inicio(perfil_guiado, origen_guiado)
+    comprobar("guía: el inicio conserva el orden de las listas y separa los perfiles",
+              list(filas) == ["series/simkl.upnext", "movie/mdblist.123", "series/mdblist.456"] and fecha > 0
+              and not catalogos_stremio.leer_inicio(perfil_guiado, origen_guiado.replace("/perfil/", "/otro/"))[0])
+
+subs_guia = {"subtitles": [
+    {"url": "https://ejemplo.invalid/completo.srt", "lang": "spa"},
+    {"url": "https://ejemplo.invalid/forzado.srt", "lang": "spa", "label": "Castellano [Forced]"},
+    {"url": "https://ejemplo.invalid/english.srt", "lang": "eng", "forced": True},
+]}
+with patch.object(http, "get_json", side_effect=[{"types": ["series"], "resources": ["subtitles"]}, subs_guia]):
+    sd = subtitulos.SubtitulosStremio("https://ejemplo.invalid/subdl/manifest.json")
+    comprobar("guía: el respaldo en castellano solo elige pistas forzadas explícitas",
+              sd.buscar("tt123", "es", 1, 4, forzados=True) == ["https://ejemplo.invalid/forzado.srt"])
+comprobar("guía: Simkl registra el episodio concreto sin marcar toda la temporada",
+          simkl.visto({"tipo": "episodio", "tmdb": 55, "s": 1, "e": 4}) ==
+          {"shows": [{"ids": {"tmdb": "55"}, "seasons": [{"number": 1, "episodes": [{"number": 4}]}]}]})
+
 print("\n%s" % ("TODO CORRECTO" if not fallos else "%d FALLOS" % fallos))
 sys.exit(1 if fallos else 0)

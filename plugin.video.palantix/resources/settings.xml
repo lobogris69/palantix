@@ -27,6 +27,18 @@
         <setting id="mostrar_etiquetas" type="bool" label="Mostrar idioma y calidad en los títulos" default="true"/>
         <setting id="color_etiquetas" type="enum" label="Color de las etiquetas" values="Sin color|Dorado|Azul|Verde|Naranja|Violeta|Blanco" default="1"/>
     </category>
+    <category label="Integraciones">
+        <setting id="catalogos_stremio_url" type="text" label="Manifiesto de AIOMetadata (catálogos, MDBList y Up Next)" default="" option="hidden"/>
+        <setting type="action" label="Abrir los catálogos configurados" action="ActivateWindow(Videos,plugin://plugin.video.palantix/?accion=catalogos_stremio,return)"/>
+        <setting type="lsep" label="Simkl · enviar el historial de vistos"/>
+        <setting id="simkl_activo" type="bool" label="Enviar títulos vistos a Simkl" default="false"/>
+        <setting id="simkl_client_id" type="text" label="Client ID de una aplicación Simkl OAuth 2" default=""/>
+        <setting id="simkl_sesion" type="text" label="" default="" visible="false"/>
+        <setting type="action" label="Vincular Simkl con un código en pantalla" action="RunPlugin(plugin://plugin.video.palantix/?accion=vincular_simkl)"/>
+        <setting type="lsep" label="MDBList · enviar el historial de vistos"/>
+        <setting id="mdblist_activo" type="bool" label="Enviar títulos vistos a MDBList" default="false"/>
+        <setting id="mdblist_apikey" type="text" label="Clave API de MDBList" default="" option="hidden"/>
+    </category>
     <category label="TV y radio">
         <setting id="tdtchannels_activo" type="bool" label="Incluir canales, guía y radio de TDTChannels" default="true"/>
         <setting id="deportes_sin_resultados" type="bool" label="Ocultar títulos marcados con resultado" default="true"/>
@@ -52,11 +64,13 @@
     </category>
     <category label="Subtítulos">
         <setting id="subs_modo" type="enum" label="Poner subtítulos automáticamente" values="Nunca|Si el audio no está en mi idioma|Siempre" default="1"/>
+        <setting id="subs_segun_pista" type="bool" label="Según el audio real: forzados en español, normales en versión original" default="false"/>
         <setting id="subs_idiomas" type="text" label="Idiomas (códigos separados por comas)" default="es"/>
         <setting type="lsep" label="OpenSubtitles (clave gratuita en opensubtitles.com > API consumers)"/>
         <setting id="os_apikey" type="text" label="Clave de la API" default=""/>
         <setting id="os_usuario" type="text" label="Usuario (opcional, da más descargas al día)" default=""/>
         <setting id="os_clave" type="text" label="Contraseña" default="" option="hidden"/>
+        <setting id="subdl_manifiesto" type="text" label="SubDL u otro respaldo · manifiesto de subtítulos de Stremio" default="" option="hidden"/>
     </category>
     <category label="Mis listas">
         <setting type="action" label="Añadir, ver o quitar mis listas" action="ActivateWindow(Videos,plugin://plugin.video.palantix/?accion=listas,return)"/>
@@ -112,7 +126,7 @@
         <setting type="action" label="Comprobar manifiestos de Stremio" action="RunPlugin(plugin://plugin.video.palantix/?accion=comprobar_manifiestos)"/>
         <setting id="prov_stremio" type="bool" label="Buscar fuentes en complementos de Stremio" default="false"/>
         <setting type="lsep" label="Usa estos complementos solo para contenido que tengas autorización para reproducir"/>
-        <setting id="stremio_1" type="text" label="URL HTTPS del manifiesto (1)" default="https://torrentio.strem.fun/language=spanish,latino%7Cqualityfilter=cam/manifest.json"/>
+        <setting id="stremio_1" type="text" label="Manifiesto (1) · Torrentio" default="https://torrentio.strem.fun/language=spanish,latino%7Cqualityfilter=cam/manifest.json"/>
         <setting id="stremio_2" type="text" label="URL HTTPS del manifiesto (2)" default="https://dev.nebulawp.org/stremio/archive.org-addon/manifest.json"/>
         <setting id="stremio_3" type="text" label="URL HTTPS del manifiesto (3)" default="https://mediafusion.elfhosted.com/manifest.json"/>
         <setting type="lsep" label="Fuentes adicionales · las URL se pueden cambiar"/>
@@ -122,6 +136,7 @@
         <setting id="stremio_7" type="text" label="Manifiesto (7) · MediaFusion alternativo" default="https://mediafusionfortheweebs.midnightignite.me/manifest.json"/>
         <setting id="stremio_8" type="text" label="Manifiesto (8) · DMM Cast u otra fuente" default=""/>
         <setting id="stremio_9" type="text" label="Manifiesto (9) · Otra fuente" default=""/>
+        <setting id="stremio_10" type="text" label="Manifiesto (10) · PeLis" default="" option="hidden"/>
         <setting id="prov_archive_org" type="bool" label="Internet Archive (dominio público)" default="true"/>
         <setting id="prov_listas" type="bool" label="Buscar también en Mis listas" default="true"/>
     </category>
