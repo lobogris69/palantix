@@ -48,6 +48,8 @@ class Reproductor(xbmc.Player):
         self.error_pendiente = None
         self.ofrecido = False
         self.intentos_audio = 0
+        self.cola_subtitulos = ThreadPoolExecutor(max_workers=1)
+        self.subtitulos_pendientes = None
         self.ganchos = []  # módulos opcionales: objetos con al_empezar/al_avanzar/al_parar
         try:
             from resources.lib import ganchos
@@ -59,6 +61,7 @@ class Reproductor(xbmc.Player):
     def onAVStarted(self):
         self.reintento = ""
         self.error_pendiente = None
+        self.subtitulos_pendientes = None
         self.meta = propiedad_json("palantix.meta")
         self.siguiente = propiedad_json("palantix.siguiente")
         self.ofrecido = False
@@ -77,16 +80,18 @@ class Reproductor(xbmc.Player):
         datos = audio.propiedades(xbmc)
         pistas = datos.get("audiostreams") or []
         variantes = audio.comprobar_pistas(pistas)
-        if variantes is None or (not variantes and self.intentos_audio):
+        if self.intentos_audio and not variantes:
             return
         self.intentos_audio = 0
         prioridad = self.meta.get("prioridad_audio") or ()
         actual = (datos.get("currentaudiostream") or {}).get("index")
         pista = audio.pista_preferida(pistas, prioridad, actual)
+        pista_activa = actual
         if (pista is not None and pista != actual and not xbmc.getCondVisibility(intro.CONTROLES_KODI)
                 and not xbmc.getCondVisibility("System.HasActiveModalDialog")):
             try:
                 self.setAudioStream(pista)
+                pista_activa = pista
             except RuntimeError:
                 log("Kodi no pudo aplicar el idioma de audio preferido")
         clave = self.meta.get("clave_audio")
@@ -95,9 +100,56 @@ class Reproductor(xbmc.Player):
 
             perfil = xbmcvfs.translatePath(xbmcaddon.Addon().getAddonInfo("profile"))
             audio.guardar_comprobacion(os.path.join(perfil, "cache"), clave, variantes)
-        if not variantes and self.meta.get("anuncia_espanol"):
+        if variantes == [] and self.meta.get("anuncia_espanol"):
             xbmcgui.Dialog().notification(
                 "Audio de la fuente", "Kodi no detectó ninguna pista en español.", xbmcgui.NOTIFICATION_INFO, 5000)
+
+        pista_real = next((p for p in pistas if p.get("index") == pista_activa), datos.get("currentaudiostream") or {})
+        self.preparar_subtitulos(datos, pista_real)
+
+    def preparar_subtitulos(self, datos, pista):
+        from resources.lib import audio, intro, subtitulos
+
+        config = self.meta.get("subtitulos")
+        if not config or config["modo"] == 0 or intro.controles_en_uso(xbmc):
+            return
+        codigo = (pista.get("language") or "").lower()
+        en_espanol = bool(audio.idioma(pista))
+        if not en_espanol and codigo in ("", "und", "unknown", "unk", "mul", "mis", "zxx"):
+            if self.intentos_audio == 0 and not self.meta.get("subtitulos_reintento"):
+                self.meta["subtitulos_reintento"] = True
+                self.intentos_audio = 2
+            return
+        forzada = next((p for p in datos.get("subtitles", []) if en_espanol and audio.idioma(p)
+                        and subtitulos.es_forzado(p)), None)
+        if forzada:
+            self.setSubtitleStream(forzada["index"])
+            self.showSubtitles(True)
+            return
+        if en_espanol:
+            self.showSubtitles(False)
+        elif datos.get("subtitleenabled"):
+            actual = datos.get("currentsubtitle") or {}
+            if audio.idioma(actual):
+                return
+        if ajuste("os_apikey") or ajuste("subdl_manifiesto"):
+            tarea = self.cola_subtitulos.submit(descargar_subtitulos, config, en_espanol)
+            self.subtitulos_pendientes = tarea, pista.get("index")
+
+    def aplicar_subtitulos(self):
+        from resources.lib import audio, intro
+
+        pendiente = self.subtitulos_pendientes
+        if pendiente is None or not pendiente[0].done():
+            return
+        self.subtitulos_pendientes = None
+        tarea, indice = pendiente
+        ruta = tarea.result()
+        pista_actual = audio.propiedades(xbmc).get("currentaudiostream") or {}
+        if (ruta and pista_actual.get("index") == indice and not intro.controles_en_uso(xbmc)
+                and not xbmc.getCondVisibility("System.HasActiveModalDialog")):
+            self.setSubtitles(ruta)
+            self.showSubtitles(True)
 
     def onPlayBackError(self):
         solicitud = propiedad_json("palantix.meta") or {}
@@ -135,6 +187,7 @@ class Reproductor(xbmc.Player):
         meta, self.meta = self.meta, None
         self.siguiente = None
         self.intentos_audio = 0
+        self.subtitulos_pendientes = None
         if meta:
             self._gancho("al_parar", meta, self, terminado)
             self._gancho("al_valorar", meta, self)
@@ -157,8 +210,12 @@ class Reproductor(xbmc.Player):
                 xbmc.executebuiltin(comando_reproducir(destino))
         if not self.meta or not self.isPlayingVideo():
             return
-        if self.intentos_audio:
-            self.comprobar_audio()
+        try:
+            if self.intentos_audio:
+                self.comprobar_audio()
+            self.aplicar_subtitulos()
+        except (RuntimeError, ValueError, OSError):
+            log("No se pudo aplicar el subtítulo")
         try:
             total, actual = self.getTotalTime(), self.getTime()
         except RuntimeError:
@@ -206,6 +263,20 @@ class Reproductor(xbmc.Player):
             dlg.close()
         log("Siguiente capítulo: %s" % sig["etiqueta"])
         xbmc.executebuiltin(comando_reproducir(sig["url"]))
+
+
+def descargar_subtitulos(datos, forzados):
+    import xbmcvfs
+    from resources.lib import subtitulos, tmdb
+
+    addon = xbmcaddon.Addon()
+    perfil = xbmcvfs.translatePath(addon.getAddonInfo("profile"))
+    cliente = tmdb.TMDB(tmdb.limpiar_clave(ajuste("tmdb_key")))
+    carpeta = os.path.join(perfil, "subtitulos")
+    ruta = subtitulos.buscar_descarga(ajuste, datos, carpeta, cliente.imdb_id, forzados=forzados, log=log)
+    if ruta:
+        subtitulos.limpiar_cache(carpeta)
+    return ruta
 
 
 def avisar_caducidad():

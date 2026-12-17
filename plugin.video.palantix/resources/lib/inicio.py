@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qsl
 
-from . import avisos_fuentes, explorar, menu_visual, novedades, progreso, seguimiento
+from . import avisos_fuentes, catalogos_stremio, explorar, menu_visual, novedades, progreso, seguimiento
 from .tmdb import TMDB
 from .explorar import GEN_DESTACADOS
 
@@ -26,7 +26,8 @@ FILAS = [
     (111, "Capítulos recientes"),
 ]
 FILA_ORDEN, FILA_ACCIONES = 112, 113
-TODAS = [FILA_ORDEN, FILA_ACCIONES, *range(100, 112)]
+FILAS_STREMIO = (114, 115, 116)
+TODAS = [FILA_ORDEN, FILA_ACCIONES, 100, 101, 102, *FILAS_STREMIO, *range(103, 112)]
 
 # Pestañas: (fila, título, (qué pedir a TMDB, argumento))
 PESTANAS = {
@@ -206,13 +207,16 @@ def accesos_generos(pestana, url, logo):
              "url": url(accion="explorar", tipo=tipo, gid=gid, genero=titulo)} for gid, titulo in GEN_DESTACADOS[tipo]]
 
 
-def accesos_catalogo(pestana, url):
+def accesos_catalogo(pestana, url, stremio=False):
     series = pestana == "series"
     destinos = [
         ("Buscar series" if series else "Buscar películas", url(accion="s_buscar" if series else "buscar")),
         ("Explorar géneros", url(accion="explorar_generos", tipo="tv" if series else "movie")),
         ("Novedades", url(accion="s_novedades" if series else "novedades_streaming")),
     ]
+    if stremio:
+        destinos.append(("Listas de Stremio y Simkl" if series else "Listas de Stremio",
+                         url(accion="catalogos_stremio", tipo="series" if series else "movie")))
     return [{"label": titulo, "tipo": "carpeta", "url": destino} for titulo, destino in destinos]
 
 
@@ -235,6 +239,17 @@ def tarjetas_exploracion(resultados, tipo, url, seguidas, nov):
                        thumb=tarjeta["thumb"] or tarjeta["poster"], exploracion=True)
         tarjetas.append(tarjeta)
     return tarjetas
+
+
+def tarjeta_stremio(ficha, tipo, url):
+    titulo = ficha["titulo"]
+    n_s, n_e = ficha["temporada"], ficha["episodio"]
+    etiqueta = "%s · %dx%02d" % (titulo, n_s, n_e) if n_e else titulo
+    poster, fondo = ficha["arte"].get("poster", ""), ficha["arte"].get("background", "")
+    return {"label": etiqueta, "label2": etiqueta, "plot": ficha["texto"],
+            "poster": poster, "fanart": fondo, "thumb": fondo or poster, "tipo": "carpeta",
+            "url": url(accion="catalogo_stremio_ficha", tipo=tipo, ref=ficha["id"],
+                       titulo=titulo, anio=ficha["anio"], s=n_s, e=n_e)}
 
 
 def datos_filas(perfil, t, url, favoritas=(), filtrar_peliculas=lambda pelis: pelis,
@@ -413,7 +428,9 @@ def abrir(addon, perfil, t, url, favoritas=(), log=print,
                 actualizar_seguimiento = (not self._seguimiento_solicitado and pestana in ("inicio", "series")
                                           and novedades.progreso_desactualizado(perfil))
                 carteles = pestana == "inicio" and any(not d.get("poster") for d in progreso.peliculas(perfil)[:10])
-                if catalogo or actualizar_seguimiento or carteles:
+                origen = addon.getSetting("catalogos_stremio_url").strip()
+                stremio = pestana == "inicio" and origen and not catalogos_stremio.vigente(perfil, origen)
+                if catalogo or actualizar_seguimiento or carteles or stremio:
                     self._actualizaciones.add(pestana)
                     if actualizar_seguimiento:
                         self._seguimiento_solicitado = True
@@ -439,8 +456,17 @@ def abrir(addon, perfil, t, url, favoritas=(), log=print,
                 filas = {}
             if pestana != "inicio" and t:
                 filas[100] = accesos_generos(pestana, url, logo)
-                filas[FILA_ACCIONES] = accesos_catalogo(pestana, url)
+                filas[FILA_ACCIONES] = accesos_catalogo(
+                    pestana, url, bool(addon.getSetting("catalogos_stremio_url").strip()))
             nombres = titulos(pestana)
+            if pestana == "inicio":
+                catalogos, _ = catalogos_stremio.leer_inicio(perfil, addon.getSetting("catalogos_stremio_url").strip())
+                for fid, catalogo in zip(FILAS_STREMIO, catalogos.values()):
+                    if not catalogo["items"]:
+                        continue
+                    nombres[fid] = catalogo["nombre"]
+                    tipo = catalogo["tipo"]
+                    filas[fid] = [tarjeta_stremio(ficha, tipo, url) for ficha in catalogo["items"]]
             if FILA_ACCIONES in filas:
                 nombres[FILA_ACCIONES] = NOMBRE_PESTANA[pestana]
             if pestana == "inicio" and addon.getSetting("inicio_primero_nuevos") == "true":

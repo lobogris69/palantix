@@ -8,7 +8,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-from resources.lib import inicio, novedades, progreso, seguimiento, tmdb, trakt
+from resources.lib import catalogos_stremio, inicio, novedades, progreso, seguimiento, tmdb, trakt
 
 
 def main():
@@ -44,6 +44,13 @@ def main():
             inicio.renovar_catalogo(perfil, t, pestana)
         except (OSError, ValueError):
             xbmc.log("[Palantix] No se pudo renovar el catálogo de inicio", xbmc.LOGWARNING)
+        avisar()
+    origen = addon.getSetting("catalogos_stremio_url").strip()
+    if pestana == "inicio" and origen and not catalogos_stremio.vigente(perfil, origen):
+        try:
+            catalogos_stremio.renovar_inicio(perfil, origen)
+        except (OSError, ValueError, TypeError, KeyError):
+            xbmc.log("[Palantix] No se pudieron renovar los catálogos de Stremio", xbmc.LOGWARNING)
         avisar()
     if actualizar_seguimiento == "1":
         try:

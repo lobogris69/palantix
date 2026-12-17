@@ -15,7 +15,8 @@ import xbmcplugin
 import xbmcvfs
 
 from resources.lib import ajustes_serie, avisos_fuentes, perfiles_casa, cuadricula_tv, deportes, disponibilidad, epg, etiquetas, explorar, fuentes_catalogo, listas, preferencias_copia
-from resources.lib import actualizar, audio, debrid, historial, inicio, menu_visual, mislistas, novedades, progreso, seguimiento, subtitulos, trakt, tv
+from resources.lib import actualizar, audio, debrid, historial, inicio, menu_visual, mislistas, novedades, progreso, seguimiento, simkl, subtitulos, trakt, tv
+from resources.lib import catalogos_stremio
 from resources.lib import tmdb as tmdb_mod
 from resources.lib.providers import Peli
 from resources.lib.providers import cine_libre
@@ -342,6 +343,52 @@ def vincular(sid=None):
         xbmc.sleep(paso * 1000)
     progreso.close()
     aviso("No se completó la vinculación")
+
+
+def vincular_simkl():
+    addon = xbmcaddon.Addon()
+    client_id = addon.getSetting("simkl_client_id").strip()
+    if not client_id:
+        aviso("Añade primero el Client ID OAuth 2 de Simkl en Ajustes → Integraciones")
+        return
+    try:
+        pedido = simkl.iniciar(client_id)
+        intervalo = max(5, int(pedido.get("interval") or 5))
+        vigencia = min(900, int(pedido["expires_in"]))
+        instruccion = "Abre %s en el móvil e introduce %s" % (simkl.PIN_URL, pedido["user_code"])
+        dlg = xbmcgui.DialogProgress()
+        dlg.create("Vincular Simkl", instruccion)
+        inicio_pin = time.monotonic()
+        monitor = xbmc.Monitor()
+        try:
+            while time.monotonic() - inicio_pin < vigencia and not dlg.iscanceled():
+                for _ in range(intervalo * 4):
+                    if monitor.waitForAbort(0.25) or dlg.iscanceled():
+                        return
+                if time.monotonic() - inicio_pin >= vigencia:
+                    break
+                dlg.update(min(99, int(100 * (time.monotonic() - inicio_pin) / vigencia)), instruccion)
+                try:
+                    datos = simkl.comprobar(client_id, pedido["device_code"])
+                    if datos.get("error"):
+                        raise simkl.SimklError(datos["error"])
+                except simkl.SimklError as e:
+                    if str(e) in ("authorization_pending", "slow_down"):
+                        if str(e) == "slow_down":
+                            intervalo += 5
+                        continue
+                    raise
+                simkl.guardar(addon, datos, client_id)
+                addon.setSetting("simkl_activo", "true")
+                aviso("Simkl vinculado")
+                return
+            if not dlg.iscanceled():
+                aviso("El código de Simkl ha caducado")
+        finally:
+            dlg.close()
+    except (OSError, ValueError, TypeError, KeyError) as e:
+        log("No se pudo vincular Simkl (%s)" % type(e).__name__)
+        aviso("No se pudo vincular Simkl. Comprueba el Client ID OAuth 2.")
 
 
 def ver_cuenta():
@@ -839,10 +886,82 @@ def resultados_juntos(t, generos, minutos, vistas):
     return fin_listado("movies")
 
 
+def abrir_catalogos_stremio():
+    origen = ADDON.getSetting("catalogos_stremio_url").strip()
+    if not origen:
+        aviso("Añade el manifiesto de AIOMetadata en Ajustes → Integraciones")
+        return fin_listado()
+    cliente = catalogos_stremio.CatalogosStremio(origen)
+    tipo = PARAMS.get("tipo", "")
+    try:
+        if not PARAMS.get("cid"):
+            for (clase, cid), (nombre, _) in cliente.leer().items():
+                if tipo and tipo != clase:
+                    continue
+                carpeta(nombre, url(accion="catalogos_stremio", tipo=clase, cid=cid))
+            return fin_listado()
+        cid = PARAMS["cid"]
+        salto = max(0, min(5000, int(PARAMS.get("salto", 0))))
+        nombre, filas, siguiente = cliente.pagina(tipo, cid, salto)
+    except (OSError, ValueError, KeyError, TypeError):
+        aviso("No se pudo leer el catálogo. Comprueba el manifiesto de AIOMetadata.")
+        return fin_listado()
+    contenido = "movies" if tipo == "movie" else "tvshows"
+    xbmcplugin.setContent(HANDLE, contenido)
+    for fila in filas:
+        titulo = fila["titulo"]
+        n_s, n_e = fila["temporada"], fila["episodio"]
+        etiqueta = "%s · %dx%02d" % (titulo, n_s, n_e) if n_e else titulo
+        li = xbmcgui.ListItem(etiqueta)
+        li.setArt({"poster": fila["arte"].get("poster", ""), "fanart": fila["arte"].get("background", "")})
+        li.getVideoInfoTag().setPlot(fila["texto"])
+        destino = url(accion="catalogo_stremio_ficha", tipo=tipo, ref=fila["id"], titulo=titulo,
+                      anio=fila["anio"], s=n_s, e=n_e)
+        xbmcplugin.addDirectoryItem(HANDLE, destino, li, True)
+    if salto:
+        carpeta("Volver al principio", url(accion="catalogos_stremio", tipo=tipo, cid=cid))
+    if siguiente is not None and siguiente <= 5000 and filas:
+        carpeta("Página siguiente", url(accion="catalogos_stremio", tipo=tipo, cid=cid, salto=siguiente))
+    return fin_listado(contenido)
+
+
+def catalogo_stremio_ficha(t):
+    identidad = catalogos_stremio.identificador(PARAMS.get("ref"))
+    if not identidad:
+        return fin_listado()
+    referencia = identidad[0]
+    serie = PARAMS.get("tipo") == "series"
+    tipo = "tv" if serie else "movie"
+    if referencia.startswith("tt"):
+        ficha = t.desde_imdb(referencia, tipo)
+    else:
+        tid = referencia.split(":", 1)[1]
+        ficha = t.serie(tid) if serie else t.detalle(tid)
+    if not ficha.get("id"):
+        aviso("No se encontró la ficha correspondiente en TMDB")
+        return fin_listado()
+    if serie:
+        n_s, n_e = int(PARAMS.get("s", 0)), int(PARAMS.get("e", 0))
+        if n_e > 0:
+            serie_titulo = ficha.get("name") or PARAMS.get("titulo", "")
+            nombre = "Reproducir %dx%02d · %s" % (n_s, n_e, serie_titulo)
+            li = xbmcgui.ListItem(nombre)
+            li.setArt(_arte(ficha))
+            li.setProperty("IsPlayable", "true")
+            destino = url(accion="reproducir", tipo="episodio", id=ficha["id"], s=n_s, e=n_e,
+                          titulo=serie_titulo, original=ficha.get("original_name", ""), anio=PARAMS.get("anio", ""),
+                          poster=ficha.get("poster_path") or "", fondo=ficha.get("backdrop_path") or "")
+            xbmcplugin.addDirectoryItem(HANDLE, destino, li, False)
+        return listar_series({"results": [ficha]}, "catalogo_stremio_ficha")
+    return listar({"results": [ficha]}, "catalogo_stremio_ficha")
+
+
 def menu_peliculas():
     carpeta("Tendencias de la semana", url(accion="tendencias"))
     carpeta("Populares", url(accion="populares"))
     carpeta("Novedades en streaming", url(accion="novedades_streaming"))
+    if ADDON.getSetting("catalogos_stremio_url").strip():
+        carpeta("Listas de Stremio", url(accion="catalogos_stremio", tipo="movie"))
     carpeta("Mejor valoradas", url(accion="mejor_valoradas"))
     carpeta("Explorar géneros", url(accion="explorar_generos", tipo="movie"))
     carpeta("Por año", url(accion="anios", destino="anio"))
@@ -853,6 +972,8 @@ def menu_peliculas():
 
 def menu_series():
     carpeta("Series en seguimiento", url(accion="seguir", estado="todos"), "DefaultInProgressShows.png")
+    if ADDON.getSetting("catalogos_stremio_url").strip():
+        carpeta("Listas de Stremio y Simkl", url(accion="catalogos_stremio", tipo="series"))
     carpeta("Capítulos recientes", url(accion="s_capitulos_recientes"))
     carpeta("Novedades", url(accion="s_novedades"))
     carpeta("Tendencias de la semana", url(accion="s_tendencias"))
@@ -2719,7 +2840,9 @@ def reproducir():
         total = previo["total"] if previo else 0
         if total or desde:
             tag.setResumePoint(float(desde), float(max(total, desde + 1)))
-        sub = poner_subtitulos(peli, a, pref, subs_serie)
+        subs = datos_subtitulos(peli, subs_serie)
+        automaticos_audio = ADDON.getSetting("subs_segun_pista") == "true" and not subs_serie
+        sub = None if automaticos_audio else poner_subtitulos(subs, a, pref)
         if sub:
             li.setSubtitles([sub])
         intentos = [h for h in excluidas if len(h) == 16] + [sha256(f.url.encode()).hexdigest()[:16]]
@@ -2730,48 +2853,40 @@ def reproducir():
                             anio=peli.anio, capitulo=titulo_capitulo, elegir=1, desde=int(desde), reintentar=",".join(intentos),
                             poster=PARAMS.get("poster", ""), fondo=PARAMS.get("fondo", ""))
         avisar_al_servicio(peli, prioridad_audio, reintento, clave_audio,
-                           etiquetas.en_espanol(a) and a.get("audio_verificado") is None)
+                           etiquetas.en_espanol(a) and a.get("audio_verificado") is None,
+                           subs if automaticos_audio else None)
         return xbmcplugin.setResolvedUrl(HANDLE, True, li)
     no_reproducir()
 
 
-def poner_subtitulos(peli, analisis, pref, preferencia_serie=""):
-    """Descarga el mejor subtítulo en tu idioma si el audio de la fuente no lo es (o siempre, según Ajustes)."""
-    clave = ADDON.getSetting("os_apikey").strip()
+def datos_subtitulos(peli, preferencia_serie):
     modo = (0 if preferencia_serie == "off" else 2) if preferencia_serie else ajuste_int("subs_modo", 1)
     idiomas = preferencia_serie if preferencia_serie in ("es", "en") else ADDON.getSetting("subs_idiomas") or "es"
-    if not clave or not subtitulos.hace_falta(modo, analisis["idiomas"], pref["idioma"]):
+    return {"tmdb": peli.tmdb_id, "imdb": peli.imdb_id, "titulo": peli.titulo,
+            "s": peli.temporada, "e": peli.episodio, "modo": modo, "idiomas": idiomas}
+
+
+def poner_subtitulos(datos, analisis, pref):
+    if not subtitulos.hace_falta(datos["modo"], analisis["idiomas"], pref["idioma"]):
         return None
-    cliente = subtitulos.OpenSubtitles(clave, ADDON.getSetting("os_usuario"), ADDON.getSetting("os_clave"), log=log)
-    try:
-        lista = cliente.buscar(peli.tmdb_id, idiomas,
-                               peli.temporada if peli.tipo == "episodio" else 0,
-                               peli.episodio if peli.tipo == "episodio" else 0)
-        if not lista:
-            aviso("No hay subtítulos en tu idioma para «%s»" % peli.titulo)
-            return None
-        carpeta = os.path.join(PERFIL, "subtitulos")
-        ruta = cliente.descargar(lista[0]["file_id"], carpeta, peli.titulo)
-        viejos = sorted((os.path.join(carpeta, f) for f in os.listdir(carpeta)), key=os.path.getmtime)
-        for f in viejos[:-30]:  # guardamos solo los 30 últimos
-            os.remove(f)
+    t = api(obligatoria=False)
+    destino = os.path.join(PERFIL, "subtitulos")
+    ruta = subtitulos.buscar_descarga(ADDON.getSetting, datos, destino,
+                                     t.imdb_id if t else lambda *_: "", log=log)
+    if ruta:
+        subtitulos.limpiar_cache(destino)
         aviso("Subtítulos añadidos")
-        return ruta
-    except subtitulos.SubError as e:
-        aviso(str(e))
-    except Exception as e:
-        log("Subtítulos: %s" % e)
-    return None
+    return ruta
 
 
-def avisar_al_servicio(peli, prioridad_audio=(), reintento="", clave_audio="", anuncia_espanol=False):
+def avisar_al_servicio(peli, prioridad_audio=(), reintento="", clave_audio="", anuncia_espanol=False, subs=None):
     """Deja en la ventana principal qué va a sonar y cuál es el siguiente capítulo (lo lee service.py)."""
     ventana = xbmcgui.Window(10000)
     meta = {"tipo": peli.tipo, "tmdb": peli.tmdb_id, "s": peli.temporada, "e": peli.episodio,
-            "titulo": peli.titulo, "original": peli.titulo_original, "anio": peli.anio,
+            "titulo": peli.titulo, "original": peli.titulo_original, "anio": peli.anio, "imdb": peli.imdb_id,
             "poster": PARAMS.get("poster", ""), "fanart": PARAMS.get("fondo", ""),
             "prioridad_audio": prioridad_audio, "clave_audio": clave_audio, "anuncia_espanol": anuncia_espanol,
-            "reintento": reintento, "inicio_solicitado": time.time()}
+            "reintento": reintento, "inicio_solicitado": time.time(), "subtitulos": subs}
     ventana.setProperty("palantix.meta", json.dumps(meta))
     ventana.clearProperty("palantix.siguiente")
     if peli.tipo != "episodio" or ADDON.getSetting("siguiente_activo") == "false":
@@ -2794,6 +2909,8 @@ def reproducir_directo():
 
 # ---------------------------------------------------------------- enrutador
 SIN_TMDB = {
+    "catalogos_stremio": abrir_catalogos_stremio,
+    "vincular_simkl": vincular_simkl,
     "vpn": gestionar_vpn,
     "mi_espacio": menu_mi_espacio,
     "tv_y_deportes": menu_tv_y_deportes,
@@ -2880,6 +2997,8 @@ SIN_TMDB = {
 def con_tmdb(t, accion, page):
     gid, anio = PARAMS.get("gid"), PARAMS.get("a")
     vp = varias_paginas
+    if accion == "catalogo_stremio_ficha":
+        return catalogo_stremio_ficha(t)
     if accion in ("tendencias", "populares", "en_cines", "mejor_valoradas", "novedades_streaming"):
         listar(vp(getattr(t, accion), page), accion)
     elif accion in ("s_tendencias", "s_populares", "s_mejor_valoradas", "s_capitulos_recientes", "s_estrenos"):

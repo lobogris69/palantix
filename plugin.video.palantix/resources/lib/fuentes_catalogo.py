@@ -1,7 +1,7 @@
 """Configuración compartida por la reproducción y el índice de fuentes."""
 from . import etiquetas
 from .providers import ListaURL, Peli, buscar_fuentes
-from .providers.stremio import Stremio
+from .providers.stremio import Stremio, normalizar_manifiesto
 
 IDIOMAS_PRIORIDAD = {
     "CAST": "Castellano",
@@ -38,7 +38,7 @@ def preferencias(ajustes):
 
 
 def manifiestos_stremio(ajustes):
-    return [(n, ajustes("stremio_%d" % n).strip()) for n in range(1, 10)]
+    return [(n, normalizar_manifiesto(ajustes("stremio_%d" % n))) for n in range(1, 11)]
 
 
 def consulta(t, ajustes, listas_url, cache, log, fallo=lambda proveedor: None, segundo_plano=False,
